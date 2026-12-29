@@ -303,7 +303,7 @@ impl SignPage {
                     .right(px(16.))
                     .bottom(px(30.))
                     .h(px(1.))
-                    .bg(gpui::rgb(0xd5dbe1)),
+                    .bg(gpui::rgb(0xd9d0ea)),
             )
             .when(is_empty, |this| {
                 this.child(
@@ -312,7 +312,7 @@ impl SignPage {
                         .left(px(16.))
                         .bottom(px(8.))
                         .text_sm()
-                        .text_color(gpui::rgb(0x5e6c7a))
+                        .text_color(gpui::rgb(0x6a5a87))
                         .child("Sign here"),
                 )
             })

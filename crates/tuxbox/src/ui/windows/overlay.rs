@@ -138,7 +138,7 @@ impl Overlay {
                     .w(right - left)
                     .h(bottom - top)
                     .border_2()
-                    .border_color(rgb(0xf0a020)),
+                    .border_color(rgb(0xfcae07)),
             )
     }
 }

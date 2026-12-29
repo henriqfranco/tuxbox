@@ -4,8 +4,8 @@ use std::{collections::HashMap, path::PathBuf, time::Duration};
 
 use gpui::{
     AnyView, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window, div,
-    prelude::FluentBuilder, px, svg,
+    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window, div, img,
+    prelude::FluentBuilder, px,
 };
 use gpui_component::{
     ActiveTheme, Sizable, StyledExt, TitleBar, WindowExt,
@@ -251,7 +251,7 @@ impl Shell {
                     .gap_2()
                     .pl_2()
                     .when(title.is_none(), |this| {
-                        this.child(svg().path("logo.svg").size(px(20.)).ml_1().text_color(theme::ink(cx)))
+                        this.child(img("logo.png").size(px(32.)))
                             .child(div().text_lg().font_semibold().child("TuxBox"))
                     })
                     .when_some(title, |this, (name, summary)| {

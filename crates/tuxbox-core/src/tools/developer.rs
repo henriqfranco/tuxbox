@@ -42,15 +42,11 @@ pub const TOOLS: &[Tool] = &[
         .job("Save File", data::convert_bytes)
         .live()
         .preview(),
-    tool(
-        "hash-generator",
-        "Hash Generator",
-        "Make MD5 and SHA checksums, and compare them with the one you expect.",
-    )
-    .text_or_files("Type text, or drop files", &[])
-    .fields(&[Field::text("expected", "Expected hash", "Paste a hash to compare")])
-    .job("Hash", secrets::hash)
-    .live(),
+    tool("hash-generator", "Hash Generator", "Make MD5 and SHA checksums, and check one you were given.")
+        .text_or_files("Type text, or drop files", &[])
+        .fields(&[Field::text("expected", "Expected hash", "Paste a hash to compare")])
+        .job("Hash", secrets::hash)
+        .live(),
     tool(
         "uuid-generator",
         "UUID Generator",

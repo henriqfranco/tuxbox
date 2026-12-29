@@ -116,7 +116,7 @@ pub const TOOLS: &[Tool] = &[
             "Background",
             &[("none", "Transparent"), ("white", "White"), ("color", "Color")],
         ),
-        Field::new("color", "Color", Control::Color("#f0a020")).when("background", &["color"]),
+        Field::new("color", "Color", Control::Color("#fcae07")).when("background", &["color"]),
         Field::toggle("crop", "Crop to the subject", false),
     ])
     .job("Remove Background", remove_background)

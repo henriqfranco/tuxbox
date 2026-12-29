@@ -164,7 +164,7 @@ impl Pages {
             .rounded(cx.theme().radius)
             .bg(theme::well(cx))
             .border_2()
-            .border_color(if is_selected { theme::amber(cx) } else { gpui::transparent_black() })
+            .border_color(if is_selected { cx.theme().primary } else { gpui::transparent_black() })
             .children(picture.clone().map(|picture| {
                 let (width, height) = if is_sideways { (162., 124.) } else { (124., 162.) };
                 let turned = rotated(&picture, turn);
@@ -184,8 +184,8 @@ impl Pages {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(theme::amber(cx))
-                        .text_color(gpui::rgb(0x1b2733))
+                        .bg(cx.theme().primary)
+                        .text_color(cx.theme().primary_foreground)
                         .child(lucide("check").small()),
                 )
             });

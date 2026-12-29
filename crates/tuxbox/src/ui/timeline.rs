@@ -320,7 +320,7 @@ impl Render for Timeline {
                             .h_full()
                             .left(relative(start))
                             .w(relative(end - start))
-                            .bg(theme::amber(cx).opacity(0.14)),
+                            .bg(cx.theme().primary.opacity(0.18)),
                     )
                     .child(handle(start))
                     .child(handle(end))

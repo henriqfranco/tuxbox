@@ -1,8 +1,11 @@
-//! Colors and type. The palette is a steel tool chest: cold greys, dark slate, and one amber light.
+//! Colors and type. The palette is the logo: a violet toolbox, a dark purple penguin, and its amber beak.
 
 use std::{collections::HashSet, sync::OnceLock};
 
-use gpui::{Anchor, App, Hsla, SharedString, Window, WindowAppearance, px, rgb, rgba};
+use gpui::{
+    Anchor, App, Background, Hsla, SharedString, Window, WindowAppearance, linear_color_stop,
+    linear_gradient, px, rgb, rgba,
+};
 use gpui_component::{Theme, ThemeMode};
 
 use crate::config::Appearance;
@@ -10,46 +13,55 @@ use crate::config::Appearance;
 struct Palette {
     background: u32,
     surface: u32,
-    /// The inside of an open drawer, and other recessed places.
+    /// Recessed places, and pulls of closed drawers.
     well: u32,
+    /// The selected one of several choices side by side.
+    raised: u32,
     seam: u32,
     ink: u32,
     quiet: u32,
+    /// The box itself, for everything that can be pressed or is chosen. White is readable on it.
+    violet: u32,
+    /// Violet that shows clearly on every surface, for links and the place of the keyboard.
+    focus: u32,
+    /// The penguin's beak, for the one thing that is open, held or running.
     amber: u32,
     /// Amber that is dark or light enough to read as text.
     amber_ink: u32,
-    /// Amber that shows clearly which element has the keyboard.
-    focus: u32,
     good: u32,
     bad: u32,
 }
 
 const LIGHT: Palette = Palette {
-    background: 0xf5f7f9,
+    background: 0xf8f5fd,
     surface: 0xffffff,
-    well: 0xecf0f3,
-    seam: 0xdde3e9,
-    ink: 0x1b2733,
-    quiet: 0x5e6c7a,
-    amber: 0xf0a020,
+    well: 0xefe9f9,
+    raised: 0xffffff,
+    seam: 0xe0d6f0,
+    ink: 0x2a1159,
+    quiet: 0x6a5a87,
+    violet: 0x660de3,
+    focus: 0x660de3,
+    amber: 0xfcae07,
     amber_ink: 0x8a5600,
-    focus: 0xb87400,
     good: 0x1c7a4c,
-    bad: 0xc0362c,
+    bad: 0xc0302c,
 };
 
 const DARK: Palette = Palette {
-    background: 0x151d26,
-    surface: 0x1d2732,
-    well: 0x10171f,
-    seam: 0x2c3844,
-    ink: 0xe8edf2,
-    quiet: 0x93a1af,
-    amber: 0xf5ae3d,
-    amber_ink: 0xf5ae3d,
-    focus: 0xf5ae3d,
+    background: 0x180f2c,
+    surface: 0x211638,
+    well: 0x110921,
+    raised: 0x453369,
+    seam: 0x3a2b5c,
+    ink: 0xf1ecfb,
+    quiet: 0xa898c8,
+    violet: 0x8440f2,
+    focus: 0xc383f0,
+    amber: 0xfcae07,
+    amber_ink: 0xfcae07,
     good: 0x5cc790,
-    bad: 0xf0796d,
+    bad: 0xf5776d,
 };
 
 fn palette(cx: &App) -> &'static Palette {
@@ -64,9 +76,13 @@ pub fn well(cx: &App) -> Hsla {
     rgb(palette(cx).well).into()
 }
 
-/// The selected one of several choices side by side.
 pub fn raised(cx: &App) -> Hsla {
-    if Theme::global(cx).is_dark() { rgb(0x36434f).into() } else { surface(cx) }
+    rgb(palette(cx).raised).into()
+}
+
+/// The front of the box in the logo, for the open drawer. White is readable on all of it.
+pub fn front() -> Background {
+    linear_gradient(90., linear_color_stop(rgb(0x660de3), 0.), linear_color_stop(rgb(0xa224ae), 1.))
 }
 
 pub fn seam(cx: &App) -> Hsla {
@@ -162,12 +178,12 @@ pub fn apply(appearance: Appearance, window: &mut Window, cx: &mut App) {
         theme.accent = faint(palette.ink, 0x12);
         theme.accent_foreground = color(palette.ink);
         theme.list_hover = faint(palette.ink, 0x0c);
-        theme.list_active = faint(palette.amber, 0x30);
-        theme.list_active_border = color(palette.amber);
-        theme.primary = color(palette.ink);
-        theme.primary_hover = faint(palette.ink, 0xe6);
-        theme.primary_active = faint(palette.ink, 0xd0);
-        theme.primary_foreground = color(palette.background);
+        theme.list_active = faint(palette.violet, 0x2a);
+        theme.list_active_border = color(palette.violet);
+        theme.primary = color(palette.violet);
+        theme.primary_hover = faint(palette.violet, 0xe6);
+        theme.primary_active = faint(palette.violet, 0xd0);
+        theme.primary_foreground = gpui::white();
         theme.button_primary = theme.primary;
         theme.button_primary_hover = theme.primary_hover;
         theme.button_primary_active = theme.primary_active;
@@ -176,17 +192,22 @@ pub fn apply(appearance: Appearance, window: &mut Window, cx: &mut App) {
         theme.secondary_hover = faint(palette.ink, 0x1a);
         theme.secondary_active = faint(palette.ink, 0x26);
         theme.secondary_foreground = color(palette.ink);
-        theme.selection = faint(palette.amber, 0x55);
+        theme.selection = faint(palette.violet, 0x55);
         theme.caret = color(palette.ink);
         theme.ring = color(palette.focus);
-        theme.slider_bar = color(palette.ink);
+        theme.slider_bar = color(palette.violet);
+        theme.slider_thumb = gpui::white();
+        theme.switch = faint(palette.quiet, 0x80);
+        theme.switch_thumb = gpui::white();
+        theme.scrollbar_thumb = faint(palette.quiet, 0x80);
+        theme.scrollbar_thumb_hover = color(palette.quiet);
         theme.progress_bar = color(palette.amber);
-        theme.link = color(palette.ink);
+        theme.link = color(palette.focus);
         theme.danger = color(palette.bad);
         theme.success = color(palette.good);
         theme.warning = color(palette.amber);
         theme.warning_foreground = color(LIGHT.ink);
-        theme.drop_target = faint(palette.amber, 0x26);
+        theme.drop_target = faint(palette.violet, 0x26);
         theme.drag_border = color(palette.amber);
     });
     cx.refresh_windows();

@@ -75,8 +75,8 @@ fn swatch(id: impl Into<gpui::ElementId>, color: Color, cx: &App) -> gpui::State
 impl ColorsPage {
     pub fn new(tool: &'static Tool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let history = &AppState::global(cx).config.colors;
-        let color = history.first().and_then(|text| color::parse(text)).unwrap_or([0xf0, 0xa0, 0x20, 255]);
-        let other = [0x1b, 0x27, 0x33, 255];
+        let color = history.first().and_then(|text| color::parse(text)).unwrap_or([0xfc, 0xae, 0x07, 255]);
+        let other = [0x2a, 0x11, 0x59, 255];
         let input = cx.new(|cx| InputState::new(window, cx).default_value(color::hex(color)));
         let other_input = cx.new(|cx| InputState::new(window, cx).default_value(color::hex(other)));
         let subscriptions = vec![

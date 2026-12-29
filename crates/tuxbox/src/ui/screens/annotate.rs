@@ -51,7 +51,7 @@ const SHAPES: [(Shape, &str, &str); 10] = [
     (Shape::Blur, "droplets", "Blur"),
     (Shape::Crop, "crop", "Crop"),
 ];
-const COLORS: [&str; 7] = ["#e5372a", "#f0a020", "#2f9e58", "#1f7ae0", "#8a4fd0", "#1b2733", "#ffffff"];
+const COLORS: [&str; 7] = ["#e5372a", "#fcae07", "#2f9e58", "#1f7ae0", "#660de3", "#2a1159", "#ffffff"];
 /// Enough to look sharp while drawing. Saving uses the original.
 const SIDE: u32 = 1600;
 

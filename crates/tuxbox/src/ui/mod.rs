@@ -123,11 +123,11 @@ gpui::actions!(tuxbox, [GoHome, Next, Previous, Search, ShowSettings, Start, Qui
 /// The icon set, and the logo.
 struct Assets;
 
-const LOGO: &[u8] = include_bytes!("../../../../assets/logo.svg");
+const LOGO: &[u8] = include_bytes!("../../../../assets/logo.png");
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
-        if path == "logo.svg" { Ok(Some(LOGO.into())) } else { gpui_kit_assets::AllAssets.load(path) }
+        if path == "logo.png" { Ok(Some(LOGO.into())) } else { gpui_kit_assets::AllAssets.load(path) }
     }
 
     fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {

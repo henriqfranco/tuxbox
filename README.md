@@ -1,4 +1,4 @@
-<p align="center"><img src="packaging/io.github.henriqfranco.TuxBox.svg" width="96" alt=""></p>
+<p align="center"><img src="packaging/io.github.henriqfranco.TuxBox.png" width="160" alt=""></p>
 <h1 align="center">TuxBox</h1>
 <p align="center">102 everyday tools for Linux and Windows in one native app. Free, open source and written in Rust with <a href="https://www.gpui.rs">GPUI</a>.</p>
 

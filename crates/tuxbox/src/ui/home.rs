@@ -68,6 +68,7 @@ impl Home {
         let is_open = self.open == Some(category);
         let tools: Vec<_> = catalog::all().filter(|tool| tool.category == category).collect();
         let height = tools.len().div_ceil(COLUMNS) as f32 * TOOL_HEIGHT + 24.0;
+        let quiet = if is_open { gpui::white().opacity(0.86) } else { theme::quiet(cx) };
         let front = h_flex()
             .id(category.name())
             .group("drawer")
@@ -76,16 +77,22 @@ impl Home {
             .gap_4()
             .map(|this| pressable(this, category.name(), cx))
             .aria_expanded(is_open)
-            .hover(|this| this.bg(cx.theme().list_hover))
+            .when(category == Category::ALL[0], |this| this.rounded_t(px(13.)))
+            .when(!is_open, |this| this.hover(|this| this.bg(cx.theme().list_hover)))
+            .when(is_open, |this| {
+                this.bg(theme::front())
+                    .text_color(gpui::white())
+                    .focus_visible(|this| this.border_2().border_color(theme::amber(cx)))
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.open = (this.open != Some(category)).then_some(category);
                 cx.notify();
             }))
-            .child(icons::category(category).size(px(20.)).text_color(theme::quiet(cx)))
+            .child(icons::category(category).size(px(20.)).text_color(quiet))
             .child(div().w(px(130.)).flex_none().text_lg().font_semibold().child(category.name()))
-            .child(div().flex_1().min_w_0().truncate().text_color(theme::quiet(cx)).child(category.summary()))
-            .child(div().text_color(theme::quiet(cx)).child(tools.len().to_string()))
-            // The pull: a slot in the steel that lights up while the drawer is open.
+            .child(div().flex_1().min_w_0().truncate().text_color(quiet).child(category.summary()))
+            .child(div().text_color(quiet).child(tools.len().to_string()))
+            // The pull: a slot that lights up while the drawer is open.
             .child(
                 div()
                     .w(px(72.))

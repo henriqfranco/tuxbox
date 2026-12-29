@@ -355,9 +355,9 @@ impl MapPage {
                 .top(at.y - px(9.))
                 .size(px(18.))
                 .rounded_full()
-                .bg(gpui::rgb(0xf0a020))
+                .bg(gpui::rgb(0xfcae07))
                 .border_3()
-                .border_color(gpui::rgb(0x1b2733))
+                .border_color(gpui::rgb(0x2a1159))
         };
         let ends: Vec<_> = self.ruler.iter().flatten().map(|place| self.position(*place, room)).collect();
         let place = self.place.filter(|_| self.ruler.is_none()).map(|place| dot(self.position(place, room)));
@@ -370,7 +370,7 @@ impl MapPage {
                         path.move_to(bounds.origin + from);
                         path.line_to(bounds.origin + to);
                         if let Ok(path) = path.build() {
-                            window.paint_path(path, gpui::rgb(0x1b2733));
+                            window.paint_path(path, gpui::rgb(0x2a1159));
                         }
                     },
                 )
@@ -445,7 +445,7 @@ impl MapPage {
                     .px_2()
                     .text_xs()
                     .bg(gpui::white().opacity(0.8))
-                    .text_color(gpui::rgb(0x1b2733))
+                    .text_color(gpui::rgb(0x2a1159))
                     .map(|this| pressable(this, "© OpenStreetMap contributors", cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.open_url("https://www.openstreetmap.org/copyright"))
