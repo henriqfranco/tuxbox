@@ -1,0 +1,5 @@
+# Only the Windows program needs this. The Linux build is not affected.
+[env]
+# The shaders of gpui_renderer_d3d11 0.3.0, compiled with Microsoft's fxc.exe, which only runs on Windows. They have
+# to be compiled again when GPUI is updated.
+GPUI_SHADERS_DIR = { value = "windows-shaders", relative = true }

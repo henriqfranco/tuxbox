@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libraries and the programs that tests use
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev libwayland-dev \
+            ffmpeg poppler-utils ghostscript 7zip espeak-ng \
+            gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            desktop-file-utils
+      # Installs the version in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: desktop-file-validate packaging/*.desktop
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  package:
+    # Not the newest Ubuntu on purpose, because the program only runs on systems at least as new as this one.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libraries and the programs that build for Windows
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libfreetype-dev libwayland-dev \
+            mingw-w64 nsis zip
+      - run: rustup toolchain install && rustup target add x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - run: packaging/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist
+
+  install:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - name: Install, use, install again and uninstall
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = (Get-Item TuxBox-*-setup.exe).FullName
+          $folder = "$env:LOCALAPPDATA\Programs\TuxBox"
+          foreach ($time in 1, 2) { Start-Process $setup /S -Wait }
+          if ([Environment]::GetEnvironmentVariable("Path", "User") -notlike "*$folder*") { throw "not in the PATH" }
+          if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\TuxBox.lnk")) { throw "not in the Start menu" }
+          $env:Path += ";$folder"
+          if ((tuxbox --version) -notlike "tuxbox *") { throw "the command line doesn't work" }
+          if ((tuxbox list).Count -lt 102) { throw "tools are missing" }
+          $app = Start-Process "$folder\tuxbox.exe" -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "the app stopped" }
+          # The uninstaller copies itself elsewhere first, so waiting for it isn't enough.
+          Start-Process "$folder\uninstall.exe" /S -Wait
+          Start-Sleep 10
+          if (Test-Path $folder) { throw "files are left" }
+          if ([Environment]::GetEnvironmentVariable("Path", "User") -like "*$folder*") { throw "still in the PATH" }
