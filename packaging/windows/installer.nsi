@@ -22,7 +22,7 @@ VIProductVersion ${VERSION}.0
 VIAddVersionKey ProductName TuxBox
 VIAddVersionKey FileDescription "TuxBox installer"
 VIAddVersionKey FileVersion ${VERSION}
-VIAddVersionKey LegalCopyright "© TuxBox"
+VIAddVersionKey LegalCopyright "© TuxBox contributors"
 
 !define MUI_ICON tuxbox.ico
 !define MUI_UNICON tuxbox.ico

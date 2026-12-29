@@ -101,7 +101,7 @@ pub const TOOLS: &[Tool] = &[
         "Regex Tester",
         "Try a regular expression and see its matches, groups and replacements.",
     )
-    .text("Paste the text to search")
+    .text("Text to try the pattern on")
     .fields(&[
         Field::text("pattern", "Pattern", r"(\w+)@(\w+\.\w+)"),
         Field::text("replace", "Replace with", "$2"),
@@ -135,7 +135,7 @@ pub const TOOLS: &[Tool] = &[
     .fields(&[Field::toggle("clean", "Remove hidden characters", false)])
     .job("Inspect", inspect::unicode)
     .live(),
-    tool("lorem-ipsum", "Lorem Ipsum", "Create placeholder text by the word, sentence or paragraph.")
+    tool("lorem-ipsum", "Lorem Ipsum", "Fill a layout with dummy text of any length.")
         .fields(&[
             Field::choice(
                 "unit",
@@ -152,26 +152,30 @@ pub const TOOLS: &[Tool] = &[
         ])
         .job("Generate", generate::lorem)
         .live(),
-    tool("password-generator", "Password Generator", "Create strong passwords and easy-to-type passphrases.")
-        .fields(&[
-            Field::choice("kind", "Kind", &[("random", "Characters"), ("phrase", "Words")]),
-            Field::number("length", "Length", (8.0, 128.0, 1.0), 20.0, "").when("kind", RANDOM),
-            Field::toggle("capitals", "Capital letters", true).when("kind", RANDOM),
-            Field::toggle("digits", "Digits", true).when("kind", RANDOM),
-            Field::toggle("symbols", "Symbols", true).when("kind", RANDOM),
-            Field::toggle("clear", "Avoid look-alikes such as l and 1", true).when("kind", RANDOM),
-            Field::number("words", "Words", (3.0, 12.0, 1.0), 6.0, "").when("kind", PHRASE),
-            Field::choice(
-                "separator",
-                "Between words",
-                &[("-", "Dash"), (" ", "Space"), (".", "Dot"), ("_", "Underscore")],
-            )
-            .when("kind", PHRASE),
-            Field::toggle("number", "Add a capital and a digit", false).when("kind", PHRASE),
-            Field::number("count", "How many", (1.0, 50.0, 1.0), 1.0, ""),
-        ])
-        .job("Generate", generate::password)
-        .live(),
+    tool(
+        "password-generator",
+        "Password Generator",
+        "Get random passwords, or phrases that are easier to remember.",
+    )
+    .fields(&[
+        Field::choice("kind", "Kind", &[("random", "Characters"), ("phrase", "Words")]),
+        Field::number("length", "Length", (8.0, 128.0, 1.0), 20.0, "").when("kind", RANDOM),
+        Field::toggle("capitals", "Capital letters", true).when("kind", RANDOM),
+        Field::toggle("digits", "Digits", true).when("kind", RANDOM),
+        Field::toggle("symbols", "Symbols", true).when("kind", RANDOM),
+        Field::toggle("clear", "Avoid look-alikes such as l and 1", true).when("kind", RANDOM),
+        Field::number("words", "Words", (3.0, 12.0, 1.0), 6.0, "").when("kind", PHRASE),
+        Field::choice(
+            "separator",
+            "Between words",
+            &[("-", "Dash"), (" ", "Space"), (".", "Dot"), ("_", "Underscore")],
+        )
+        .when("kind", PHRASE),
+        Field::toggle("number", "Add a capital and a digit", false).when("kind", PHRASE),
+        Field::number("count", "How many", (1.0, 50.0, 1.0), 1.0, ""),
+    ])
+    .job("Generate", generate::password)
+    .live(),
     tool("csv-json", "CSV, JSON & Markdown", "Turn CSV, JSON and Markdown tables into each other.")
         .text_or_files("Paste CSV, a JSON list or a Markdown table", &["csv", "tsv", "json", "md", "txt"])
         .fields(&[

@@ -3,6 +3,7 @@
 use std::{
     env,
     io::{BufRead, BufReader},
+    sync::mpsc::SyncSender,
     time::Duration,
 };
 
@@ -66,27 +67,37 @@ pub fn chat(
         body["format"] = format;
     }
     monitor.message(format!("Asking {model}"));
-    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-    let mut response = agent
-        .post(format!("{}/api/chat", host()))
-        .content_type("application/json")
-        .send(body.to_string())
-        .context("Ollama isn’t running. Start it, then try again")?;
-    if !response.status().is_success() {
-        let error: Value = serde_json::from_str(&response.body_mut().read_to_string()?).unwrap_or_default();
-        bail!("Ollama said: {}", error["error"].as_str().unwrap_or("something went wrong"));
-    }
+    let ask = move |lines: SyncSender<String>| {
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let mut response = agent
+            .post(format!("{}/api/chat", host()))
+            .content_type("application/json")
+            .send(body.to_string())
+            .context("Ollama isn’t running. Start it, then try again")?;
+        if !response.status().is_success() {
+            let error: Value =
+                serde_json::from_str(&response.body_mut().read_to_string()?).unwrap_or_default();
+            bail!("Ollama said: {}", error["error"].as_str().unwrap_or("something went wrong"));
+        }
+        for line in BufReader::new(response.body_mut().as_reader()).lines() {
+            // Ollama stops as well when nobody listens any more.
+            if lines.send(line?).is_err() {
+                break;
+            }
+        }
+        Ok(())
+    };
     let mut answer = String::new();
-    for line in BufReader::new(response.body_mut().as_reader()).lines() {
-        monitor.check()?;
-        let part: Value = serde_json::from_str(&line?)?;
+    monitor.receive(ask, |line| {
+        let part: Value = serde_json::from_str(&line)?;
         if let Some(error) = part["error"].as_str() {
             bail!("Ollama said: {error}");
         }
         let text = part["message"]["content"].as_str().unwrap_or("");
         answer.push_str(text);
         on_text(text);
-    }
+        Ok(())
+    })?;
     Ok(answer.trim().to_owned())
 }
 

@@ -55,13 +55,14 @@ pub fn transcribe(job: &Job, file: &Path, language: &str) -> Result<Vec<Segment>
     job.monitor.message("Preparing the sound");
     let mut command = ffmpeg()?;
     command.arg("-i").arg(file).args(["-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"]).arg(&wav);
-    media::run(job, file, 0.0, &mut command).context("Couldn’t read the sound of this file")?;
+    media::run(job, file, 0.0, &mut command)?;
     job.monitor.message("Transcribing");
     whisper.arg("-m").arg(model).args(["-l", language, "-oj", "-of"]).arg(&result).arg("-f").arg(&wav);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get().div_ceil(2));
     job.monitor.exec(whisper.args(["-t", &threads.to_string()]))?;
     // whisper.cpp can cut a character in half at the end of a segment.
-    let json = String::from_utf8_lossy(&fs::read(result.with_extension("json"))?).into_owned();
+    let json = fs::read(result.with_extension("json")).context("The sound of this file can’t be read")?;
+    let json = String::from_utf8_lossy(&json);
     Ok(segments(&serde_json::from_str(&json)?))
 }
 

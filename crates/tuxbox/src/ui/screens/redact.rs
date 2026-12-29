@@ -48,9 +48,12 @@ pub struct RedactPage {
 /// The words of every page of a PDF, or of a picture.
 fn read(job: &Job, file: &std::path::Path) -> Result<Vec<Vec<Word>>> {
     if extension(file) == "pdf" {
-        return Ok(ocr::read_pdf(job, file, "auto", false)?.into_iter().map(|(words, _)| words).collect());
+        let pages = ocr::read_pdf(job, file, "auto", false)?.into_iter();
+        return Ok(pages
+            .map(|(words, is_scan)| if is_scan { redact::with_room(words) } else { words })
+            .collect());
     }
-    Ok(vec![ocr::recognize(job, file, "auto")?])
+    Ok(vec![redact::with_room(ocr::recognize(job, file, "auto")?)])
 }
 
 impl RedactPage {

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes what customers get, for Linux and Windows, in “dist”. Runs on Linux and needs mingw-w64, zip, Python and,
+# Makes the downloads for Linux and Windows in “dist”. Runs on Linux and needs mingw-w64, zip, Python and,
 # for the Windows installer, nsis.
 set -eu
 
@@ -9,7 +9,7 @@ built=$(realpath -m "${CARGO_TARGET_DIR:-target}")
 windows=x86_64-pc-windows-gnu
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
 
-# Error messages would otherwise show customers the folders of whoever built this.
+# Error messages would otherwise show the folders of whoever built this.
 export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
 export CFLAGS="-ffile-prefix-map=$HOME=/build" CXXFLAGS="-ffile-prefix-map=$HOME=/build"
 
@@ -21,7 +21,7 @@ cargo build --release --locked -p tuxbox --target $windows
 
 cd "$root/dist/linux"
 cp "$built/release/tuxbox" "$root"/LICENSE "$root"/dist/THIRD-PARTY.txt "$root"/packaging/install.sh \
-    "$root"/packaging/io.github.tuxbox.TuxBox.* TuxBox
+    "$root"/packaging/io.github.henriqfranco.TuxBox.* TuxBox
 tar --owner=root:0 --group=root:0 -czf "../TuxBox-$version-linux-x86_64.tar.gz" TuxBox
 
 cd "$root/dist/windows"

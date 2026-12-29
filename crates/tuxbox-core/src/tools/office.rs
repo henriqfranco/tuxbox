@@ -13,11 +13,11 @@ use url::Url;
 use super::{
     ocr,
     pdf::{self, paper},
-    web,
+    text, web,
 };
 use crate::{
     engine::{LIBREOFFICE, data_dir},
-    job::{Job, Output, extension, stem},
+    job::{Cancelled, Job, Output, extension, stem},
 };
 
 pub const DOCUMENTS: &[&str] = &["docx", "doc", "odt", "rtf", "html", "htm", "txt", "md", "markdown"];
@@ -42,7 +42,12 @@ fn soffice(job: &Job, file: &Path, target: &str, folder: &Path) -> Result<PathBu
     let profile = Url::from_directory_path(&folder_of_profile).ok().context("no data folder")?;
     command.arg(format!("-env:UserInstallation={profile}"));
     command.args(["--headless", "--norestore", "--convert-to", target, "--outdir"]).arg(folder).arg(file);
-    job.monitor.exec(&mut command)?;
+    // What it prints when it fails is of no use to anyone.
+    if let Err(error) = job.monitor.exec(&mut command)
+        && error.is::<Cancelled>()
+    {
+        return Err(error);
+    }
     let out = folder.join(format!("{}.{}", stem(file), target.split(':').next().unwrap_or(target)));
     ensure!(out.is_file(), "LibreOffice couldn’t read this file");
     Ok(out)
@@ -64,7 +69,7 @@ fn office_source(file: &Path, folder: &Path) -> Result<PathBuf> {
         return Ok(file.to_owned());
     }
     let page = folder.join(format!("{}.html", stem(file)));
-    let body = markdown(&fs::read_to_string(file)?);
+    let body = markdown(&text::read(file)?);
     fs::write(
         &page,
         format!("<!doctype html><meta charset=utf-8><body style=\"font-family:sans-serif\">{body}"),
@@ -94,10 +99,7 @@ pub fn convert_documents(job: &Job) -> Result<Output> {
         if format == "html" && matches!(extension(file).as_str(), "md" | "markdown") {
             fs::write(
                 &out,
-                format!(
-                    "<!doctype html>\n<meta charset=\"utf-8\">\n{}",
-                    markdown(&fs::read_to_string(file)?)
-                ),
+                format!("<!doctype html>\n<meta charset=\"utf-8\">\n{}", markdown(&text::read(file)?)),
             )?;
         } else {
             let made = convert(job, &office_source(file, work.path())?, format, work.path())?;
@@ -148,7 +150,7 @@ pub fn web_to_pdf(job: &Job) -> Result<Output> {
     for file in &job.files {
         let address = match extension(file).as_str() {
             "html" | "htm" | "mhtml" => Url::from_file_path(file).ok().context("not a file")?,
-            _ => saved_link(&fs::read_to_string(file)?)
+            _ => saved_link(&text::read(file)?)
                 .and_then(|link| web::address(&link).ok())
                 .context("There is no web address in this file")?,
         };
@@ -191,7 +193,7 @@ pub fn markdown_to_pdf(job: &Job) -> Result<Output> {
     let s = &job.settings;
     let style = if s.is("style", "github") { GITHUB } else { CLEAN };
     job.each(|file| {
-        let body = markdown(&fs::read_to_string(file).context("This file isn’t text")?);
+        let body = markdown(&text::read(file)?);
         let base = Url::from_file_path(file).ok().context("not a file")?;
         // Next to the result, because a sandboxed browser can't read the usual place for temporary files.
         let page = job.out.file(format!("{}.html", stem(file)))?;
@@ -228,7 +230,7 @@ pub fn read_pages(job: &Job, file: &Path) -> Result<Vec<String>> {
             let text = fs::read_to_string(convert(job, file, "txt", work.path())?)?;
             Ok(vec![text.trim_start_matches('\u{feff}').to_owned()])
         }
-        _ => Ok(vec![String::from_utf8_lossy(&fs::read(file)?).into_owned()]),
+        _ => Ok(vec![text::read(file)?]),
     }
 }
 

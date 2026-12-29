@@ -1,12 +1,16 @@
 //! Everything that works in a way of its own on Linux.
 
 use std::{
+    fs,
     path::Path,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 
 use anyhow::{Context, Result};
-use rustix::fs::getxattr;
+use rustix::{
+    fs::getxattr,
+    process::{Pid, Signal, kill_process},
+};
 
 use crate::engine::command;
 
@@ -30,6 +34,23 @@ pub fn origin(file: &Path) -> [Option<String>; 2] {
         let length = getxattr(file, name, &mut bytes[..]).ok()?;
         String::from_utf8(bytes[..length].to_vec()).ok()
     })
+}
+
+/// Ends what a program started, and what that started, which would go on without it here.
+pub fn end_helpers(child: &Child) {
+    fn end(id: u32) {
+        // Each thread has a list of its own.
+        let threads = fs::read_dir(format!("/proc/{id}/task")).into_iter().flatten().flatten();
+        let lists = threads.filter_map(|thread| fs::read_to_string(thread.path().join("children")).ok());
+        let children = lists.collect::<String>();
+        for child in children.split_whitespace().filter_map(|id| id.parse().ok()) {
+            end(child);
+            if let Some(child) = Pid::from_raw(child as i32) {
+                kill_process(child, Signal::KILL).ok();
+            }
+        }
+    }
+    end(child.id());
 }
 
 pub fn tar() -> Command {

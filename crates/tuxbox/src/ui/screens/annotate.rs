@@ -425,7 +425,7 @@ impl AnnotatePage {
                 .aria_label(color)
                 .aria_selected(is_on)
                 .tab_index(0)
-                .focus_visible(|this| this.border_color(theme::amber(cx)))
+                .focus_visible(|this| this.border_color(theme::focus(cx)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.color = color;
                     this.change_selected(|annotation| annotation.color = color.to_owned(), cx);

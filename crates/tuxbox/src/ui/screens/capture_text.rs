@@ -28,7 +28,7 @@ use crate::ui::{
     screen::{Screen, browse},
     theme,
     tool_page::{page, tray},
-    widgets::{copy, empty, fail, quiet_button},
+    widgets::{copy, empty, fail, pressable, quiet_button},
 };
 
 const HISTORY: usize = 20;
@@ -141,7 +141,7 @@ impl CaptureTextPage {
                 .px_2()
                 .py_1p5()
                 .rounded(cx.theme().radius)
-                .cursor_pointer()
+                .map(|this| pressable(this, text.clone(), cx))
                 .hover(|this| this.bg(cx.theme().list_hover))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.text.update(cx, |area, cx| area.set_value(shown.clone(), window, cx));

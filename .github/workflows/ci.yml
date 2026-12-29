@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -87,3 +88,18 @@ jobs:
           Start-Sleep 10
           if (Test-Path $folder) { throw "files are left" }
           if ([Environment]::GetEnvironmentVariable("Path", "User") -like "*$folder*") { throw "still in the PATH" }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, install]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "TuxBox ${GITHUB_REF_NAME#v}" TuxBox-*
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

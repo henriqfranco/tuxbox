@@ -44,7 +44,8 @@ impl Default for Config {
             appearance: Appearance::System,
             recent: Vec::new(),
             colors: Vec::new(),
-            agents_off: BTreeSet::new(),
+            // The only tool that gives away a secret.
+            agents_off: BTreeSet::from(["wifi-password".into()]),
             clipboard_history: false,
             clipboard_days: 30,
             clipboard_most: 200,

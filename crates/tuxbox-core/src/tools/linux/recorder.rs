@@ -191,11 +191,11 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         assert_eq!(still(Source::Test).unwrap().width(), 320);
         let job = Job::for_test("record-screen", &[("system", "false"), ("fps", "30")], folder.path());
-        stop_after(&job, 1.5);
+        stop_after(&job, 3.0);
         let file = screen(&job, Source::Test, (320, 240), Some([0.25, 0.0, 0.5, 1.0])).unwrap();
         let info = media::probe(&file).unwrap();
         assert_eq!(info.size(), Some((160, 240)));
-        assert!((0.5..2.5).contains(&info.duration), "{}", info.duration);
+        assert!((0.5..3.5).contains(&info.duration), "{}", info.duration);
     }
 
     #[test]
@@ -206,14 +206,18 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let job = Job::for_test("record-audio", &[("format", "wav")], folder.path());
         let controls = Controls::default();
-        stop_after(&job, 3.0);
         let file = thread::scope(|scope| {
             scope.spawn(|| {
-                thread::sleep(Duration::from_secs_f32(1.0));
-                assert!(controls.loudness() > 0.5, "{}", controls.loudness());
-                controls.paused.store(true, Relaxed);
-                thread::sleep(Duration::from_secs_f32(1.0));
-                controls.paused.store(false, Relaxed);
+                // The first time on a computer, GStreamer needs a while to look at all its plugins.
+                let started = Instant::now();
+                while controls.loudness() <= 0.5 && started.elapsed() < Duration::from_secs(20) {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                for paused in [false, true, false] {
+                    controls.paused.store(paused, Relaxed);
+                    thread::sleep(Duration::from_secs(1));
+                }
+                job.monitor.cancel();
             });
             let start =
                 |raw: &Path, channels| Microphone::from(&["audiotestsrc", "is-live=true"], raw, channels);

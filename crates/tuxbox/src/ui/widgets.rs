@@ -6,8 +6,8 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, ClipboardItem, ElementId, IntoElement, ParentElement, SharedString, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    AnyElement, App, ClipboardItem, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Role,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use gpui_component::{
     ActiveTheme, Icon, Sizable, StyledExt, WindowExt,
@@ -69,6 +69,17 @@ pub fn labelled(
         )
         .child(control)
         .into_any_element()
+}
+
+/// Makes `element` reachable with the keyboard and known to screen readers. Its click handler does the rest.
+pub fn pressable(element: Stateful<Div>, name: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+    let (hover, focus) = (cx.theme().list_hover, theme::focus(cx));
+    element
+        .cursor_pointer()
+        .tab_index(0)
+        .role(Role::Button)
+        .aria_label(name)
+        .focus_visible(move |this| this.bg(hover).border_2().border_color(focus))
 }
 
 pub fn quiet_button(id: impl Into<ElementId>, icon: &str, label: impl Into<SharedString>) -> Button {

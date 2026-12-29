@@ -6,7 +6,7 @@ use std::{
     path::Path,
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use serde_json::json;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
@@ -14,6 +14,7 @@ use super::{
     llm::{chat, system, user},
     office,
     pdf::unescape,
+    text,
 };
 use crate::{
     job::{Job, Output, extension, stem},
@@ -250,7 +251,7 @@ pub fn run(job: &Job) -> Result<Output> {
     job.each(|file| {
         let kind = extension(file);
         let name = |extension: &str| job.out.file(format!("{} ({language}).{extension}", stem(file)));
-        let read = || fs::read_to_string(file).context("This file isn’t text");
+        let read = || text::read(file);
         let out = match kind.as_str() {
             "srt" | "vtt" => {
                 let out = name(&kind)?;

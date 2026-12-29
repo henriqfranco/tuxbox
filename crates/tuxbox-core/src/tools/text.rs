@@ -1,8 +1,9 @@
 //! Text and speech tools.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, fs, path::Path};
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
+use encoding_rs::{Encoding, WINDOWS_1252};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{
@@ -22,7 +23,7 @@ const fn tool(id: &'static str, name: &'static str, summary: &'static str) -> To
 }
 
 pub const TOOLS: &[Tool] = &[
-    tool("transcribe", "Transcribe", "Turn speech in audio and video into a timestamped transcript.")
+    tool("transcribe", "Transcribe", "Get what is said in a recording or video as text, with times.")
         .files(MEDIA)
         .fields(&[
             speech::LANGUAGE,
@@ -34,13 +35,14 @@ pub const TOOLS: &[Tool] = &[
         ])
         .job("Transcribe", speech::run_transcribe),
     tool("summarize", "Summarize", "Summarize text and documents with a language model on this computer.")
-        .text_or_files("Paste text, or drop a document", office::READABLE)
+        .text_or_files("Paste something long, or drop a file", office::READABLE)
         .fields(&[
             Field::choice(
                 "length",
                 "Length",
-                &[("medium", "Medium"), ("short", "Short"), ("detailed", "Detailed")],
-            ),
+                &[("short", "Short"), ("medium", "Medium"), ("detailed", "Detailed")],
+            )
+            .starting_with("medium"),
             Field::choice(
                 "style",
                 "Style",
@@ -49,35 +51,31 @@ pub const TOOLS: &[Tool] = &[
             llm::MODEL,
         ])
         .job("Summarize", llm::summarize),
-    tool("extract-text", "Extract Text", "Recognize text in images, screenshots and scanned PDFs.")
+    tool("extract-text", "Extract Text", "Get the text out of pictures and scans.")
         .files(ocr::READABLE)
         .fields(&[ocr::LANGUAGE])
         .job("Extract Text", ocr::extract_text),
-    tool("capture-text", "Capture Text", "Select any area of the screen and copy the text in it.")
+    tool("capture-text", "Capture Text", "Copy text that can’t be selected, straight from the screen.")
         .files(IMAGES)
         .fields(&[
             ocr::LANGUAGE,
             Field::toggle("copy", "Copy the text right away", true),
             Field::toggle("hide", "Hide TuxBox first", true),
         ]),
-    tool(
-        "translate",
-        "Translate",
-        "Translate text, documents and subtitles, keeping their formatting and timings.",
-    )
-    .text_or_files("Paste text, or drop documents or subtitles", office::READABLE)
-    .fields(&[
-        Field::choice("from", "From", FROM_LANGUAGES),
-        Field::choice("to", "To", LANGUAGES),
-        llm::MODEL,
-    ])
-    .job("Translate", translate::run),
+    tool("translate", "Translate", "Put text, documents and subtitles into another language.")
+        .text_or_files("Paste text, or drop documents or subtitles", office::READABLE)
+        .fields(&[
+            Field::choice("from", "From", FROM_LANGUAGES),
+            Field::choice("to", "To", LANGUAGES),
+            llm::MODEL,
+        ])
+        .job("Translate", translate::run),
     tool(
         "text-to-speech",
         "Text to Speech",
-        "Have text, documents and PDFs read aloud, and save the reading as audio.",
+        "Have text, documents and PDFs read aloud, or save it as audio.",
     )
-    .text_or_files("Type or paste text, or drop a document", office::READABLE)
+    .text_or_files("Write or paste something, or drop a file", office::READABLE)
     .fields(&[
         Field::new("voice", "Voice", Control::Dynamic(speech::voices)),
         Field::number("speed", "Speed", (0.5, 2.5, 0.1), 1.0, "×"),
@@ -92,23 +90,34 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "ask-a-document",
         "Ask a Document",
-        "Ask questions about a document and get answers with page references.",
+        "Ask about a document. The answers name the pages they come from.",
     )
     .one_file(office::READABLE)
     .fields(&[llm::MODEL]),
-    tool("word-counter", "Word Counter", "Count words, characters, sentences and paragraphs as you type.")
-        .text_or_files("Type or paste text, or drop a document", office::READABLE)
+    tool("word-counter", "Word Counter", "See how long a text is, in words, characters and sentences.")
+        .text_or_files("Write or paste something, or drop a file", office::READABLE)
         .job("Count", count_words)
         .live(),
     tool(
         "case-converter",
         "Case Converter",
-        "Switch text between UPPERCASE, Title Case, camelCase, snake_case and more.",
+        "Switch between UPPERCASE, Title Case, camelCase, snake_case and more.",
     )
     .text("Type or paste text")
     .job("Convert", convert_case)
     .live(),
 ];
+
+/// Reads a text file. Without a mark at its start, what isn't UTF-8 comes from an older Windows program.
+pub fn read(file: &Path) -> Result<String> {
+    let bytes = fs::read(file)?;
+    let marked = Encoding::for_bom(&bytes).is_some();
+    if !marked && std::str::from_utf8(&bytes).is_ok() {
+        return Ok(String::from_utf8(bytes)?);
+    }
+    ensure!(marked || !bytes.contains(&0), "This file isn’t text");
+    Ok(WINDOWS_1252.decode(&bytes).0.into_owned())
+}
 
 /// The typed text, or the text of the dropped documents.
 pub fn input(job: &Job) -> Result<String> {
@@ -320,6 +329,21 @@ fn convert_case(job: &Job) -> Result<Output> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_files_of_older_programs() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.csv");
+        let read = |bytes: &[u8]| {
+            fs::write(&file, bytes).unwrap();
+            super::read(&file).ok()
+        };
+        assert_eq!(read("São".as_bytes()).unwrap(), "São");
+        assert_eq!(read(b"\xef\xbb\xbfS\xc3\xa3o").unwrap(), "São");
+        assert_eq!(read(b"S\xe3o").unwrap(), "São");
+        assert_eq!(read(b"\xff\xfeS\0\xe3\0o\0").unwrap(), "São");
+        assert_eq!(read(b"\x7fELF\0\xff"), None);
+    }
 
     #[test]
     fn splits_identifiers() {

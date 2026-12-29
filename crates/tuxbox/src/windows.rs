@@ -7,10 +7,10 @@ use anyhow::{Context, Result};
 use windows::{
     Win32::{
         Foundation::{LPARAM, WPARAM},
-        System::Console::{ATTACH_PARENT_PROCESS, AttachConsole},
+        System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, SetConsoleCtrlHandler},
         UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE},
     },
-    core::w,
+    core::{BOOL, w},
 };
 use windows_registry::{CURRENT_USER, Type};
 
@@ -18,6 +18,16 @@ use windows_registry::{CURRENT_USER, Type};
 pub fn attach_console() {
     // SAFETY: takes nothing but a number. Without a terminal, or with one already, this just fails.
     unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.ok();
+}
+
+/// Lets Ctrl+C stop the tool instead of the program.
+pub fn watch_console() -> Result<()> {
+    unsafe extern "system" fn stop(_: u32) -> BOOL {
+        crate::cli::stop();
+        true.into()
+    }
+    // SAFETY: the function lives forever, and Windows calls it on a thread of its own.
+    Ok(unsafe { SetConsoleCtrlHandler(Some(stop), true) }?)
 }
 
 /// `path` without `folder`.

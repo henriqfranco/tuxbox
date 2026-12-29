@@ -124,7 +124,7 @@ impl Awake {
 impl Drop for Awake {
     fn drop(&mut self) {
         // The program that holds the block may be a child of ours that waits for `tail`.
-        command("pkill").args(["-P", &self.0.id().to_string()]).status().ok();
+        super::end_helpers(&self.0);
         self.0.kill().ok();
         self.0.wait().ok();
     }

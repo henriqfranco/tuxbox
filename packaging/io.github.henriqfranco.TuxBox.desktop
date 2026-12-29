@@ -4,12 +4,12 @@ Name=TuxBox
 GenericName=Toolbox
 Comment=Everyday tools for files, media, documents and your computer
 Exec=tuxbox open %F
-Icon=io.github.tuxbox.TuxBox
+Icon=io.github.henriqfranco.TuxBox
 Terminal=false
 Categories=Utility;
 Keywords=pdf;video;audio;image;convert;compress;screenshot;ocr;clipboard;
 MimeType=application/pdf;image/jpeg;image/png;image/webp;image/heic;image/tiff;image/avif;video/mp4;video/quicktime;video/webm;video/x-matroska;audio/mpeg;audio/mp4;audio/x-wav;audio/flac;application/zip;application/x-7z-compressed;
-StartupWMClass=io.github.tuxbox.TuxBox
+StartupWMClass=io.github.henriqfranco.TuxBox
 Actions=search;
 
 [Desktop Action search]

@@ -1,22 +1,25 @@
 //! Watches the clipboard and keeps the history, if you turned that on.
 
 use std::{
-    fs,
     hash::{DefaultHasher, Hash, Hasher},
-    path::PathBuf,
+    io::Cursor,
+    path::{Path, PathBuf},
     thread,
 };
 
 use anyhow::Result;
 use gpui::{App, AppContext, ClipboardItem, Context, Entity, Global};
-use image::RgbaImage;
+use image::{ImageFormat, RgbaImage};
 use jiff::Timestamp;
-use tuxbox_core::tools::{
-    clipboard::{Clip, History, Kind, kind_of},
-    links,
+use tuxbox_core::{
+    engine::write_private,
+    tools::{
+        clipboard::{Clip, History, Kind, kind_of},
+        links,
+    },
 };
 
-use super::{AppState, clipboard, platform::clips::watch};
+use super::{AppState, clipboard, jobs::blocking, platform::clips::watch};
 
 /// Tools that make secrets, which don't belong in a history.
 const SECRET: [&str; 2] = ["password-generator", "jwt-decoder"];
@@ -40,6 +43,19 @@ fn read() -> Option<Copied> {
     let image = clipboard.get_image().ok()?;
     let (width, height) = (image.width as u32, image.height as u32);
     RgbaImage::from_raw(width, height, image.bytes.into_owned()).map(Copied::Image)
+}
+
+/// Saves a copied picture where only this user can see it, but only once however often it is copied.
+fn save_picture(folder: &Path, image: &RgbaImage) -> Result<String> {
+    let mut hasher = DefaultHasher::new();
+    image.hash(&mut hasher);
+    let file = folder.join(format!("{:016x}.png", hasher.finish()));
+    if !file.exists() {
+        let mut png = Cursor::new(Vec::new());
+        image.write_to(&mut png, ImageFormat::Png)?;
+        write_private(&file, png.get_ref())?;
+    }
+    Ok(file.display().to_string())
 }
 
 pub struct Clips {
@@ -112,17 +128,20 @@ impl Clips {
                 (Kind::Files, files.join("\n"))
             }
             Copied::Image(image) => {
-                let mut hasher = DefaultHasher::new();
-                image.hash(&mut hasher);
                 let folder = self.history.pictures();
-                let file = folder.join(format!("{:016x}.png", hasher.finish()));
-                fs::create_dir_all(&folder).ok();
-                if !file.exists() && image.save(&file).is_err() {
-                    return;
-                }
-                (Kind::Image, file.display().to_string())
+                // Packing a large picture takes a moment.
+                let saving = cx.spawn(async move |this, cx| {
+                    if let Ok(file) = blocking(move || save_picture(&folder, &image)).await {
+                        this.update(cx, |this, cx| this.add(Kind::Image, file, cx)).ok();
+                    }
+                });
+                return saving.detach();
             }
         };
+        self.add(kind, content, cx);
+    }
+
+    fn add(&mut self, kind: Kind, content: String, cx: &mut Context<Self>) {
         if self.history.add(kind, content, Timestamp::now()) {
             self.prune(cx);
         }

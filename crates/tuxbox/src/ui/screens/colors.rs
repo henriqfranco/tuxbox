@@ -27,7 +27,7 @@ use crate::ui::{
     screen::{Screen, browse},
     theme,
     tool_page::{page, tray},
-    widgets::{copy, fail, icon_button, labelled},
+    widgets::{copy, fail, icon_button, labelled, pressable},
 };
 
 const HISTORY: usize = 20;
@@ -159,7 +159,7 @@ impl ColorsPage {
                 .px_3()
                 .gap_3()
                 .when(index > 0, |this| this.border_t_1().border_color(theme::seam(cx)))
-                .cursor_pointer()
+                .map(|this| pressable(this, format!("Copy {name} {value}"), cx))
                 .hover(|this| this.bg(cx.theme().list_hover))
                 .on_click(move |_, window, cx| copy(copied.clone(), window, cx))
                 .child(div().w(px(84.)).flex_none().text_color(theme::quiet(cx)).child(name))

@@ -3,14 +3,16 @@
 use std::{
     io::{IsTerminal, Read},
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{OnceLock, mpsc},
     thread,
     time::Duration,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use tuxbox_core::{Category, Control, Input, Job, Missing, Monitor, Output, OutputDir, Tone, Tool, catalog};
+use tuxbox_core::{
+    Category, Control, Input, Job, Missing, Monitor, Output, OutputDir, Tone, Tool, catalog, tools::counted,
+};
 
 use crate::config::Config;
 
@@ -197,8 +199,12 @@ fn run_tool(tool: &'static Tool, args: &[String]) -> Result<()> {
         Some(folder) => OutputDir::new(std::path::absolute(folder)?),
         None => OutputDir::dated(&Config::load().output_folder(), tool),
     };
-    let monitor = Monitor::default();
     let settings = tool.settings(request.settings)?;
+    let monitor = RUNNING.get_or_init(Monitor::default).clone();
+    #[cfg(target_os = "linux")]
+    watch_signals()?;
+    #[cfg(windows)]
+    crate::windows::watch_console()?;
     let job =
         Job { files: request.files, text, settings, out, monitor: monitor.clone(), preview: request.preview };
     let output =
@@ -206,7 +212,35 @@ fn run_tool(tool: &'static Tool, args: &[String]) -> Result<()> {
             Some(_) => error.context("Open the tool in the app once to install what it needs"),
             None => error,
         })?;
-    print(&output, request.json)
+    print(&output, request.json);
+    // The rows say why, but a script only sees whether this ended well.
+    ensure!(output.failed == 0, "{} didn’t work", counted(output.failed, "file"));
+    Ok(())
+}
+
+/// What Ctrl+C stops.
+static RUNNING: OnceLock<Monitor> = OnceLock::new();
+
+/// Stops the tool, which then removes what it didn't finish. The second time, it doesn't wait for that.
+pub fn stop() {
+    match RUNNING.get() {
+        Some(monitor) if !monitor.is_cancelled() => monitor.cancel(),
+        _ => std::process::exit(130),
+    }
+}
+
+/// Has to run before anything else starts a thread, because threads take over what is blocked here.
+#[cfg(target_os = "linux")]
+fn watch_signals() -> Result<()> {
+    use nix::sys::signal::{SigSet, Signal};
+    let signals = SigSet::from_iter([Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP]);
+    signals.thread_block()?;
+    thread::spawn(move || {
+        while signals.wait().is_ok() {
+            stop();
+        }
+    });
+    Ok(())
 }
 
 /// Shows the progress of `work` while someone is watching.
@@ -246,10 +280,10 @@ pub fn to_json(output: &Output) -> Value {
     json!({ "files": output.files, "text": output.text, "rows": rows, "note": output.note })
 }
 
-fn print(output: &Output, as_json: bool) -> Result<()> {
+fn print(output: &Output, as_json: bool) {
     if as_json {
         println!("{:#}", to_json(output));
-        return Ok(());
+        return;
     }
     let width = output.rows.iter().map(|row| row.label.chars().count()).max().unwrap_or(0).min(40);
     output.rows.iter().for_each(|row| println!("{:<width$}  {}", row.label, row.value));
@@ -257,7 +291,6 @@ fn print(output: &Output, as_json: bool) -> Result<()> {
     output.files.iter().for_each(|file| println!("{}", file.display()));
     // Notes are for people, so they stay out of pipes.
     output.note.iter().for_each(|note| eprintln!("{note}"));
-    Ok(())
 }
 
 #[cfg(test)]

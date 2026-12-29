@@ -7,9 +7,10 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::Command,
+    sync::mpsc::SyncSender,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 
 use crate::job::Monitor;
@@ -282,7 +283,17 @@ impl Engine {
             bail!("Install {} with your package manager, then try again", self.name)
         };
         monitor.message(format!("Installing {}", self.name));
-        monitor.exec(command("pkexec").args(manager).args(packages)).map(drop)
+        let install = || monitor.exec(command("pkexec").args(manager).args(packages)).map(drop);
+        install().or_else(|error| {
+            let text = error.to_string();
+            let is_outdated = ["apt-get update", "404", "Unable to locate package"];
+            if manager[0] != "apt-get" || !is_outdated.iter().any(|reason| text.contains(reason)) {
+                return Err(error);
+            }
+            // The list of packages is too old, which happens on computers that are rarely updated.
+            monitor.exec(command("pkexec").args(["apt-get", "update"]))?;
+            install()
+        })
     }
 
     #[cfg(windows)]
@@ -404,31 +415,35 @@ impl Model {
 
     /// Saves the file in `folder`, once it is known to be the right one.
     fn download(&self, folder: &Path, monitor: &Monitor) -> Result<PathBuf> {
-        let partial = folder.join(format!("{}.part", self.file));
+        // Goes away by itself unless it is kept.
+        let mut partial = tempfile::NamedTempFile::new_in(folder)?;
         monitor.message(format!("Downloading the {}", self.name));
-        let answer =
-            ureq::get(self.url).call().with_context(|| format!("Couldn’t download the {}", self.name))?;
-        let mut body = answer.into_body().into_reader();
-        let (mut file, mut hash) = (fs::File::create(&partial)?, Sha256::new());
-        let (mut chunk, mut received) = (vec![0; 1 << 16], 0);
-        loop {
-            monitor.check()?;
-            let n = body.read(&mut chunk)?;
-            if n == 0 {
-                break;
+        let (url, mut hash, mut received) = (self.url, Sha256::new(), 0);
+        let download = move |chunks: SyncSender<Vec<u8>>| {
+            let mut body = ureq::get(url).call()?.into_body().into_reader();
+            loop {
+                let mut chunk = vec![0; 1 << 16];
+                let n = body.read(&mut chunk)?;
+                chunk.truncate(n);
+                if n == 0 || chunks.send(chunk).is_err() {
+                    return Ok(());
+                }
             }
-            file.write_all(&chunk[..n])?;
-            hash.update(&chunk[..n]);
-            received += n as u64;
+        };
+        let result = monitor.receive(download, |chunk| {
+            partial.write_all(&chunk)?;
+            hash.update(&chunk);
+            received += chunk.len() as u64;
             monitor.progress(received as f32 / (self.megabytes * 1_000_000) as f32);
-        }
-        drop(file);
-        if hex(&hash.finalize()) != self.sha256 {
-            fs::remove_file(&partial).ok();
-            bail!("The downloaded file is not the expected one. Try again");
-        }
+            Ok(())
+        });
+        result.with_context(|| format!("Couldn’t download the {}", self.name))?;
+        ensure!(
+            hex(&hash.finalize()) == self.sha256,
+            "The downloaded file is not the expected one. Try again"
+        );
         let target = folder.join(self.file);
-        fs::rename(partial, &target)?;
+        partial.persist(&target)?;
         Ok(target)
     }
 }

@@ -9,6 +9,9 @@ use tuxbox_core::engine::{data_dir, write_private};
 /// What people type here is secret more often than not.
 const NEVER_KEPT: [&str; 2] = ["jwt-decoder", "hash-generator"];
 
+/// Longer texts are pasted rather than typed, and writing them again with every key would be slow.
+const LONGEST: usize = 100_000;
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Draft {
     text: String,
@@ -38,7 +41,7 @@ impl Drafts {
         if NEVER_KEPT.contains(&tool) {
             return;
         }
-        if text.trim().is_empty() {
+        if text.trim().is_empty() || text.len() > LONGEST {
             self.0.remove(tool);
         } else {
             self.0.insert(tool.to_owned(), Draft { text: text.to_owned(), time: Timestamp::now() });

@@ -2,7 +2,7 @@
 # Installs TuxBox for the current user. Remove it again with “./install.sh --uninstall”.
 set -eu
 
-id=io.github.tuxbox.TuxBox
+id=io.github.henriqfranco.TuxBox
 bin="$HOME/.local/bin"
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 cd "$(dirname "$0")"

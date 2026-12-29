@@ -283,7 +283,7 @@ impl ClipboardPage {
                 ),
             )
             .child(
-                h_flex().justify_between().child("Clean links when I copy them").child(
+                h_flex().justify_between().child("Remove tracking from copied links").child(
                     Switch::new("clean").checked(clean).on_change(cx.listener(|_, on: &bool, _, cx| {
                         let on = *on;
                         AppState::configure(cx, |config| config.clean_copied_links = on);

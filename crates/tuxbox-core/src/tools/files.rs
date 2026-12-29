@@ -25,7 +25,7 @@ const TRASH_COPIES: &str = if cfg!(windows) {
 };
 
 pub const TOOLS: &[Tool] = &[
-    tool("qr-code", "QR Code", "Create QR codes for links, text and Wi-Fi, or read the codes in a picture.")
+    tool("qr-code", "QR Code", "Make a code for a link, text or Wi-Fi, or read one from a picture.")
         .text_or_files("Type a link or text, or drop a picture with a code in it", IMAGES)
         .fields(&[
             Field::choice("kind", "Kind", &[("text", "Link or text"), ("wifi", "Wi-Fi")]),
@@ -41,59 +41,56 @@ pub const TOOLS: &[Tool] = &[
             Field::choice(
                 "correction",
                 "Still works when damaged",
-                &[("M", "15%"), ("L", "7%"), ("Q", "25%"), ("H", "30%")],
-            ),
+                &[("L", "7%"), ("M", "15%"), ("Q", "25%"), ("H", "30%")],
+            )
+            .starting_with("M"),
         ])
         .job("Save Code", qr::run)
         .live()
         .preview(),
-    tool("batch-rename", "Batch Rename", "Rename many files at once, and see the new names first.")
-        .files(&[])
-        .fields(&[
-            Field::choice(
-                "mode",
-                "Change",
-                &[
-                    ("replace", "Replace text"),
-                    ("add", "Add text"),
-                    ("format", "New names"),
-                    ("case", "Upper and lower case"),
-                ],
-            ),
-            Field::text("find", "Find", "IMG_").when("mode", REPLACE),
-            Field::text("replace", "Replace with", "").when("mode", REPLACE),
-            Field::toggle("regex", "Use a pattern (regex)", false).when("mode", REPLACE),
-            Field::toggle("ignore_case", "Ignore upper and lower case", false).when("mode", REPLACE),
-            Field::text("before", "Before the name", "").when("mode", ADD),
-            Field::text("after", "After the name", "").when("mode", ADD),
-            Field::new(
-                "pattern",
-                "New name",
-                Control::Text { placeholder: "Trip {n}", default: "{name} {n}" },
-            )
+    tool(
+        "batch-rename",
+        "Batch Rename",
+        "Give many files new names, and look them over before you apply them.",
+    )
+    .files(&[])
+    .fields(&[
+        Field::choice(
+            "mode",
+            "Change",
+            &[
+                ("replace", "Replace text"),
+                ("add", "Add text"),
+                ("format", "New names"),
+                ("case", "Upper and lower case"),
+            ],
+        ),
+        Field::text("find", "Find", "IMG_").when("mode", REPLACE),
+        Field::text("replace", "Replace with", "").when("mode", REPLACE),
+        Field::toggle("regex", "Use a pattern (regex)", false).when("mode", REPLACE),
+        Field::toggle("ignore_case", "Ignore upper and lower case", false).when("mode", REPLACE),
+        Field::text("before", "Before the name", "").when("mode", ADD),
+        Field::text("after", "After the name", "").when("mode", ADD),
+        Field::new("pattern", "New name", Control::Text { placeholder: "Trip {n}", default: "{name} {n}" })
             .when("mode", FORMAT),
-            Field::number("start", "Start at", (0.0, 1_000_000.0, 1.0), 1.0, "").when("mode", FORMAT),
-            Field::number("digits", "Digits", (1.0, 8.0, 1.0), 2.0, "").when("mode", FORMAT),
-            Field::choice(
-                "case",
-                "Letters",
-                &[
-                    ("lower", "lowercase"),
-                    ("upper", "UPPERCASE"),
-                    ("title", "Title Case"),
-                    ("dashes", "with-dashes"),
-                ],
-            )
-            .when("mode", &["case"]),
-            Field::choice(
-                "sort",
-                "Order",
-                &[("given", "As added"), ("name", "By name"), ("date", "By date")],
-            ),
-        ])
-        .job("Rename", rename::run)
-        .live()
-        .preview(),
+        Field::number("start", "Start at", (0.0, 1_000_000.0, 1.0), 1.0, "").when("mode", FORMAT),
+        Field::number("digits", "Digits", (1.0, 8.0, 1.0), 2.0, "").when("mode", FORMAT),
+        Field::choice(
+            "case",
+            "Letters",
+            &[
+                ("lower", "lowercase"),
+                ("upper", "UPPERCASE"),
+                ("title", "Title Case"),
+                ("dashes", "with-dashes"),
+            ],
+        )
+        .when("mode", &["case"]),
+        Field::choice("sort", "Order", &[("given", "As added"), ("name", "By name"), ("date", "By date")]),
+    ])
+    .job("Rename", rename::run)
+    .live()
+    .preview(),
     tool("find-duplicates", "Find Duplicates", FIND_DUPLICATES)
         .files(&[])
         .fields(&[

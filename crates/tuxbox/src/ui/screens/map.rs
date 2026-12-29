@@ -36,7 +36,7 @@ use crate::ui::{
     stage::follow_pointer,
     theme,
     tool_page::{ToolPage, tray},
-    widgets::{copy, fail, icon_button, segmented},
+    widgets::{copy, fail, icon_button, pressable, segmented},
 };
 
 const TILE: f64 = 256.0;
@@ -446,7 +446,7 @@ impl MapPage {
                     .text_xs()
                     .bg(gpui::white().opacity(0.8))
                     .text_color(gpui::rgb(0x1b2733))
-                    .cursor_pointer()
+                    .map(|this| pressable(this, "© OpenStreetMap contributors", cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.open_url("https://www.openstreetmap.org/copyright"))
                     .child("© OpenStreetMap contributors"),
@@ -465,7 +465,7 @@ impl MapPage {
                 .gap_2()
                 .py_1p5()
                 .when(index > 0, |this| this.border_t_1().border_color(theme::seam(cx)))
-                .cursor_pointer()
+                .map(|this| pressable(this, format!("Copy {name} {value}"), cx))
                 .on_click(move |_, window, cx| copy(copied.clone(), window, cx))
                 .child(
                     v_flex()
@@ -490,7 +490,7 @@ impl MapPage {
                 .id(("found", index))
                 .text_sm()
                 .truncate()
-                .cursor_pointer()
+                .map(|this| pressable(this, name.clone(), cx))
                 .text_color(theme::quiet(cx))
                 .hover(|this| this.text_color(theme::ink(cx)))
                 .on_click(cx.listener(move |this, _, window, cx| this.show(place, window, cx)))

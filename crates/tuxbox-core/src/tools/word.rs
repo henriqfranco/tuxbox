@@ -2,7 +2,7 @@
 
 use std::{fmt::Write as _, fs, io::Write as _, path::Path};
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 use super::{
@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     engine::PDFTOHTML,
-    job::{Job, Output},
+    job::{Cancelled, Job, Output},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -296,8 +296,12 @@ pub fn run(job: &Job) -> Result<Output> {
         let mut command = PDFTOHTML.command()?;
         command.args(["-xml", "-q", "-nodrm", "-fmt", "png"]);
         command.args((!s.on("photos") || !s.is("format", "docx")).then_some("-i"));
-        job.monitor.exec(command.arg(file).arg(&xml))?;
-        let mut pages = parse(&String::from_utf8_lossy(&fs::read(xml.with_extension("xml"))?), work.path());
+        job.monitor.exec(command.arg(file).arg(&xml)).map_err(|error| {
+            // It says nothing itself.
+            if error.is::<Cancelled>() { error } else { anyhow!("This PDF is damaged") }
+        })?;
+        let xml_text = fs::read(xml.with_extension("xml"))?;
+        let mut pages = parse(&String::from_utf8_lossy(&xml_text), work.path());
         if s.on("scans") && pages.iter().any(|(text, _)| text.is_empty()) {
             let read = ocr::read_pdf(job, file, "auto", false)?;
             for ((text, photos), (words, recognized)) in pages.iter_mut().zip(read) {

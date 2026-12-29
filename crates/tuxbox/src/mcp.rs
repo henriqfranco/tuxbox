@@ -314,9 +314,9 @@ mod tests {
     #[test]
     fn only_offers_tools_that_are_switched_on() {
         let mut config = Config::default();
-        let count = |config: &Config| list(config)["tools"].as_array().unwrap().len();
-        let all = count(&config);
-        config.agents_off.insert("wifi-password".into());
-        assert_eq!(count(&config), all - 1);
+        let names = |config: &Config| list(config)["tools"].to_string();
+        assert!(!names(&config).contains("wifi_password"), "a secret is only shared on request");
+        config.agents_off.clear();
+        assert!(names(&config).contains("wifi_password"));
     }
 }

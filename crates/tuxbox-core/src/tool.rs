@@ -45,14 +45,14 @@ impl Category {
 
     pub fn summary(self) -> &'static str {
         match self {
-            Self::Video => "Record, trim, convert and shrink video",
-            Self::Audio => "Record, clean up and convert audio",
-            Self::Images => "Convert, resize and clean up photos",
-            Self::Docs => "Scan, sign, convert and protect documents",
-            Self::Text => "Transcribe, translate and summarize, privately",
-            Self::Files => "Unzip, find duplicates and rename in bulk",
-            Self::System => "Free up space and fix what’s stuck",
-            Self::Developer => "Format, decode, hash and compare, offline",
+            Self::Video => "Cut, convert and compress clips",
+            Self::Audio => "Voice notes, music and sound from videos",
+            Self::Images => "Edit many pictures at once, or one by hand",
+            Self::Docs => "PDFs, scans, forms and office files",
+            Self::Text => "Speech, scans and long documents as text",
+            Self::Files => "Rename, sort and pack files",
+            Self::System => "Disk space, battery, apps and settings",
+            Self::Developer => "JSON, hashes, tokens and other small helpers",
         }
     }
 }
@@ -104,7 +104,7 @@ pub type Choices = &'static [(&'static str, &'static str)];
 /// How a setting is edited, and which values it allows.
 #[derive(Clone, Copy, Debug)]
 pub enum Control {
-    /// `(value, label)` pairs. The first one is the default.
+    /// `(value, label)` pairs. The first one is the default, unless the field starts with another.
     Choice(Choices),
     /// Choices only known at run time, such as saved Wi-Fi networks.
     Dynamic(fn() -> Vec<(String, String)>),
@@ -144,11 +144,12 @@ pub struct Field {
     pub control: Control,
     /// Only relevant while another setting has one of these values.
     pub when: Option<(&'static str, &'static [&'static str])>,
+    start: Option<&'static str>,
 }
 
 impl Field {
     pub const fn new(key: &'static str, label: &'static str, control: Control) -> Self {
-        Self { key, label, control, when: None }
+        Self { key, label, control, when: None, start: None }
     }
 
     pub const fn choice(key: &'static str, label: &'static str, choices: Choices) -> Self {
@@ -180,9 +181,15 @@ impl Field {
         self
     }
 
+    /// Starts with this choice instead of the first one, so that they can stay in a natural order.
+    pub const fn starting_with(mut self, value: &'static str) -> Self {
+        self.start = Some(value);
+        self
+    }
+
     pub fn default(&self) -> String {
         match self.control {
-            Control::Choice(choices) => choices[0].0.into(),
+            Control::Choice(choices) => self.start.unwrap_or(choices[0].0).into(),
             Control::Toggle(on) => on.to_string(),
             Control::Number { default, .. } => default.to_string(),
             Control::Text { default, .. } | Control::Color(default) => default.into(),

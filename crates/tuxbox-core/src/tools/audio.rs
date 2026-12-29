@@ -17,35 +17,33 @@ const fn tool(id: &'static str, name: &'static str, summary: &'static str) -> To
 const BITRATE: Field = Field::choice(
     "bitrate",
     "Bitrate",
-    &[("192", "192 kbps"), ("128", "128 kbps"), ("256", "256 kbps"), ("320", "320 kbps")],
+    &[("128", "128 kbps"), ("192", "192 kbps"), ("256", "256 kbps"), ("320", "320 kbps")],
 )
+.starting_with("192")
 .when("format", &["mp3", "m4a"]);
 
 pub const TOOLS: &[Tool] = &[
-    tool(
-        "clean-up-audio",
-        "Clean Up Audio",
-        "Reduce background noise and hum in voice recordings and videos.",
-    )
-    .files(MEDIA)
-    .fields(&[
-        Field::choice(
-            "strength",
-            "Noise reduction",
-            &[("medium", "Medium"), ("light", "Light"), ("strong", "Strong")],
-        ),
-        Field::toggle("voice", "Cut rumble and hiss", true),
-        Field::toggle("loudness", "Even out loudness (−16 LUFS)", true),
-        Field::toggle("silence", "Remove silences (audio files only)", false),
-    ])
-    .job("Clean Up", clean_up),
-    tool("record-audio", "Record Audio", "Record your voice, then transcribe it on this computer.").fields(
+    tool("clean-up-audio", "Clean Up Audio", "Take hiss, hum and background noise out of speech.")
+        .files(MEDIA)
+        .fields(&[
+            Field::choice(
+                "strength",
+                "Noise reduction",
+                &[("light", "Light"), ("medium", "Medium"), ("strong", "Strong")],
+            )
+            .starting_with("medium"),
+            Field::toggle("voice", "Filter out low and high noise", true),
+            Field::toggle("loudness", "Even out loudness (−16 LUFS)", true),
+            Field::toggle("silence", "Remove silences (audio files only)", false),
+        ])
+        .job("Clean Up", clean_up),
+    tool("record-audio", "Record Audio", "Make a voice recording, and get it as text if you like.").fields(
         &[
             Field::choice("format", "Format", &[("m4a", "M4A"), ("wav", "WAV")]),
             Field::choice("channels", "Channels", &[("mono", "Mono"), ("stereo", "Stereo")]),
         ],
     ),
-    tool("trim-audio", "Trim Audio", "Cut a song or recording down to the part you want.")
+    tool("trim-audio", "Trim Audio", "Keep the piece you want and drop the rest.")
         .one_file(AUDIO)
         .fields(&[
             Field::new("range", "Keep", Control::TimeRange),
@@ -53,7 +51,7 @@ pub const TOOLS: &[Tool] = &[
             Field::number("fade_out", "Fade out", (0.0, 10.0, 0.5), 0.0, "s"),
         ])
         .job("Trim", trim),
-    tool("extract-audio", "Extract Audio", "Save the soundtrack of a video as an audio file.")
+    tool("extract-audio", "Extract Audio", "Get the sound of a video as its own file.")
         .files(VIDEO)
         .fields(&[
             Field::choice(
@@ -64,7 +62,7 @@ pub const TOOLS: &[Tool] = &[
             BITRATE,
         ])
         .job("Extract", extract),
-    tool("convert-audio", "Convert Audio", "Change audio files to MP3, M4A, WAV, FLAC or AIFF.")
+    tool("convert-audio", "Convert Audio", "Convert between MP3, M4A, WAV, FLAC and AIFF.")
         .files(MEDIA)
         .fields(&[
             Field::choice(

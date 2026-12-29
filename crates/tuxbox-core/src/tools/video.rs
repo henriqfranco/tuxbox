@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -11,11 +11,11 @@ use anyhow::{Context, Result, bail, ensure};
 use super::{
     images,
     media::{self, MEDIA, VIDEO, VIDEO_FORMAT, clock, convert, ffmpeg, number, probe, time_range},
-    speech,
+    speech, text,
 };
 use crate::{
     engine::{FFMPEG, YT_DLP},
-    job::{Job, Output, extension},
+    job::{Cancelled, Job, Output, extension},
     tool::{Category, Control, Field, Settings, Tool},
 };
 
@@ -26,10 +26,11 @@ const fn tool(id: &'static str, name: &'static str, summary: &'static str) -> To
 const CODEC: Field = Field::choice("codec", "Codec", &[("h264", "H.264"), ("hevc", "HEVC")])
     .when("format", &["mp4", "mov", "m4v"]);
 const QUALITY: Field =
-    Field::choice("quality", "Quality", &[("balanced", "Balanced"), ("high", "High"), ("small", "Small")]);
+    Field::choice("quality", "Quality", &[("small", "Small"), ("balanced", "Balanced"), ("high", "High")])
+        .starting_with("balanced");
 
 pub const TOOLS: &[Tool] = &[
-    tool("download-video", "Download Video", "Save videos from YouTube, X, TikTok and more.")
+    tool("download-video", "Download Video", "Download from YouTube, X, TikTok and many other sites.")
         .text("Paste one or more links, one per line")
         .fields(&[
             Field::choice(
@@ -51,7 +52,7 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "burn-in-subtitles",
         "Burn In Subtitles",
-        "Add captions to a video from an SRT file or automatic transcription.",
+        "Write captions into the picture, from an SRT file or from speech.",
     )
     .one_file(VIDEO)
     .fields(&[
@@ -63,19 +64,23 @@ pub const TOOLS: &[Tool] = &[
         Field::choice("look", "Look", &[("shadow", "Shadow"), ("box", "Black box")]),
     ])
     .job("Burn In", burn_subtitles),
-    tool("change-video-speed", "Change Speed", "Speed up or slow down videos without chipmunk voices.")
-        .files(VIDEO)
-        .fields(&[
-            Field::number("speed", "Speed", (0.25, 4.0, 0.05), 1.5, "×"),
-            Field::choice(
-                "audio",
-                "Sound",
-                &[("natural", "Natural pitch"), ("shift", "Shift pitch"), ("mute", "Mute")],
-            ),
-            VIDEO_FORMAT,
-        ])
-        .job("Change Speed", change_speed),
-    tool("extract-frames", "Extract Frames", "Save stills from videos as PNG, JPEG or HEIC images.")
+    tool(
+        "change-video-speed",
+        "Change Speed",
+        "Play a video at another speed, with voices at their normal pitch.",
+    )
+    .files(VIDEO)
+    .fields(&[
+        Field::number("speed", "Speed", (0.25, 4.0, 0.05), 1.5, "×"),
+        Field::choice(
+            "audio",
+            "Sound",
+            &[("natural", "Natural pitch"), ("shift", "Shift pitch"), ("mute", "Mute")],
+        ),
+        VIDEO_FORMAT,
+    ])
+    .job("Change Speed", change_speed),
+    tool("extract-frames", "Extract Frames", "Get single pictures out of a video.")
         .files(VIDEO)
         .fields(&[
             Field::choice(
@@ -92,58 +97,63 @@ pub const TOOLS: &[Tool] = &[
             Field::choice("size", "Size", &[("original", "Original"), ("1080", "1080p"), ("720", "720p")]),
         ])
         .job("Extract Frames", extract_frames),
-    tool("record-screen", "Record Screen", "Record a display, a window or an area, with sound.").fields(&[
-        Field::choice("what", "Record", &[("display", "Display"), ("window", "Window"), ("area", "Area")]),
-        Field::toggle("system", "System sound", true),
-        Field::toggle("microphone", "Microphone", false),
-        Field::toggle("pointer", "Show the pointer", true),
-        Field::choice(
-            "size",
-            "Resolution",
-            &[("native", "Native"), ("1440", "1440p"), ("1080", "1080p"), ("720", "720p")],
-        ),
-        Field::choice("fps", "Frames per second", &[("30", "30"), ("60", "60")]),
-        Field::choice("format", "Format", &[("mp4", "MP4"), ("mkv", "MKV"), ("mov", "MOV")]),
-    ]),
-    tool("compress-video", "Compress Video", "Shrink video files while keeping them looking great.")
-        .files(VIDEO)
+    tool("record-screen", "Record Screen", "Film a display, a window or part of the screen, with sound.")
         .fields(&[
-            QUALITY,
-            Field::choice("codec", "Codec", &[("h264", "H.264"), ("hevc", "HEVC")]),
             Field::choice(
-                "max",
-                "Maximum size",
-                &[("original", "Original"), ("1080", "1080p"), ("720", "720p"), ("480", "480p")],
+                "what",
+                "Record",
+                &[("display", "Display"), ("window", "Window"), ("area", "Area")],
             ),
-            Field::toggle("mute", "Remove the sound", false),
-            Field::toggle("hardware", "Use the graphics card", false),
-        ])
-        .job("Compress", compress),
-    tool("convert-video", "Convert Video", "Change videos to MP4, MOV, WebM or M4V.")
+            Field::toggle("system", "System sound", true),
+            Field::toggle("microphone", "Microphone", false),
+            Field::toggle("pointer", "Show the pointer", true),
+            Field::choice(
+                "size",
+                "Resolution",
+                &[("native", "Native"), ("1440", "1440p"), ("1080", "1080p"), ("720", "720p")],
+            ),
+            Field::choice("fps", "Frames per second", &[("30", "30"), ("60", "60")]),
+            Field::choice("format", "Format", &[("mp4", "MP4"), ("mkv", "MKV"), ("mov", "MOV")]),
+        ]),
+    tool(
+        "compress-video",
+        "Compress Video",
+        "Make videos take much less space with little visible difference.",
+    )
+    .files(VIDEO)
+    .fields(&[
+        QUALITY,
+        Field::choice("codec", "Codec", &[("h264", "H.264"), ("hevc", "HEVC")]),
+        Field::choice(
+            "max",
+            "Maximum size",
+            &[("original", "Original"), ("1080", "1080p"), ("720", "720p"), ("480", "480p")],
+        ),
+        Field::toggle("mute", "Remove the sound", false),
+        Field::toggle("hardware", "Use the graphics card", false),
+    ])
+    .job("Compress", compress),
+    tool("convert-video", "Convert Video", "Convert between MP4, MOV, WebM and M4V.")
         .files(VIDEO)
-        .fields(&[
-            VIDEO_FORMAT,
-            CODEC,
-            QUALITY,
-            Field::toggle("copy", "Copy without re-encoding when possible", true),
-        ])
+        .fields(&[VIDEO_FORMAT, CODEC, QUALITY, Field::toggle("copy", "Only re-encode if it’s needed", true)])
         .job("Convert", convert_video),
-    tool("resize-video", "Resize Video", "Change the dimensions of videos to an exact size.")
+    tool("resize-video", "Resize Video", "Give videos a new width and height.")
         .files(VIDEO)
         .fields(&[
             Field::choice(
                 "size",
                 "Size",
                 &[
-                    ("1920x1080", "1080p"),
                     ("3840x2160", "4K"),
+                    ("1920x1080", "1080p"),
                     ("1280x720", "720p"),
                     ("854x480", "480p"),
                     ("1080x1080", "Square"),
                     ("1080x1920", "Vertical"),
                     ("custom", "Custom"),
                 ],
-            ),
+            )
+            .starting_with("1920x1080"),
             Field::number("width", "Width", (16.0, 7680.0, 2.0), 1920.0, "px").when("size", &["custom"]),
             Field::number("height", "Height", (16.0, 7680.0, 2.0), 1080.0, "px").when("size", &["custom"]),
             Field::choice(
@@ -159,7 +169,7 @@ pub const TOOLS: &[Tool] = &[
             VIDEO_FORMAT,
         ])
         .job("Resize", resize),
-    tool("crop-video", "Crop & Rotate Video", "Crop, rotate and flip a video.")
+    tool("crop-video", "Crop & Rotate Video", "Cut off the edges of a video, turn it or mirror it.")
         .one_file(VIDEO)
         .fields(&[
             Field::new("region", "Crop", Control::Region),
@@ -173,23 +183,19 @@ pub const TOOLS: &[Tool] = &[
             VIDEO_FORMAT,
         ])
         .job("Export", crop),
-    tool(
-        "media-info",
-        "Media Info",
-        "See the codec, resolution, frame rate, bitrate and metadata of videos and audio.",
-    )
-    .files(MEDIA)
-    .fields(&[Field::choice("format", "Report", &[("text", "Readable"), ("json", "JSON")])])
-    .job("Inspect", media_info)
-    .live(),
-    tool("trim-video", "Trim Video", "Cut the start and end of a clip without re-encoding.")
+    tool("media-info", "Media Info", "Look inside a file: codec, resolution, bitrate, tags and more.")
+        .files(MEDIA)
+        .fields(&[Field::choice("format", "Report", &[("text", "Readable"), ("json", "JSON")])])
+        .job("Inspect", media_info)
+        .live(),
+    tool("trim-video", "Trim Video", "Keep one part of a video, in its original quality.")
         .one_file(VIDEO)
         .fields(&[
             Field::new("range", "Keep", Control::TimeRange),
             Field::toggle("exact", "Cut at the exact frame (re-encodes)", false),
         ])
         .job("Trim", trim),
-    tool("merge-videos", "Merge Videos", "Join several clips into one video, in the order you choose.")
+    tool("merge-videos", "Merge Videos", "Play clips one after another in a single file.")
         .several(VIDEO)
         .fields(&[Field::choice(
             "size",
@@ -202,32 +208,30 @@ pub const TOOLS: &[Tool] = &[
             ],
         )])
         .job("Merge", merge),
-    tool("mute-video", "Mute Video", "Remove the soundtrack from videos without re-encoding.")
+    tool("mute-video", "Mute Video", "Take the sound out and leave the picture untouched.")
         .files(VIDEO)
         .job("Mute", mute),
-    tool(
-        "replace-audio",
-        "Replace Audio",
-        "Put new music or narration under a video, or mix it with the original sound.",
-    )
-    .one_file(VIDEO)
-    .fields(&[
-        Field::new("track", "New sound", Control::File(MEDIA)),
-        Field::choice("length", "If it’s shorter", &[("loop", "Loop it"), ("once", "Play once")]),
-        Field::number("original", "Original sound", (0.0, 100.0, 5.0), 0.0, "%"),
-    ])
-    .job("Replace Audio", replace_audio),
-    tool("video-to-gif", "Video to GIF", "Turn clips into high-quality animated GIFs.")
+    tool("replace-audio", "Replace Audio", "Give a video other sound, or mix something in with its own.")
+        .one_file(VIDEO)
+        .fields(&[
+            Field::new("track", "New sound", Control::File(MEDIA)),
+            Field::choice("length", "If it’s shorter", &[("loop", "Loop it"), ("once", "Play once")]),
+            Field::number("original", "Original sound", (0.0, 100.0, 5.0), 0.0, "%"),
+        ])
+        .job("Replace Audio", replace_audio),
+    tool("video-to-gif", "Video to GIF", "Make smooth GIFs with good colors from a clip.")
         .files(VIDEO)
         .fields(&[
-            Field::choice("fps", "Frames per second", &[("15", "15"), ("10", "10"), ("24", "24")]),
+            Field::choice("fps", "Frames per second", &[("10", "10"), ("15", "15"), ("24", "24")])
+                .starting_with("15"),
             Field::choice(
                 "width",
                 "Width",
-                &[("480", "480"), ("320", "320"), ("640", "640"), ("0", "Original")],
-            ),
+                &[("320", "320"), ("480", "480"), ("640", "640"), ("0", "Original")],
+            )
+            .starting_with("480"),
             Field::toggle("loop", "Loop forever", true),
-            Field::toggle("part", "Convert only a part", false),
+            Field::toggle("part", "Only a part", false),
             Field::number("start", "Start", (0.0, 86400.0, 0.1), 0.0, "s").when("part", &["true"]),
             Field::number("duration", "Duration", (0.1, 600.0, 0.1), 5.0, "s").when("part", &["true"]),
         ])
@@ -296,7 +300,9 @@ fn download(job: &Job) -> Result<Output> {
         "%(title).150B [%(id)s].%(ext)s",
         "-P",
     ]);
-    command.arg(job.out.path()?);
+    // Unfinished parts stay apart from the videos, and all of it goes away at the end.
+    let work = tempfile::Builder::new().prefix(".downloading-").tempdir_in(job.out.path()?)?;
+    command.arg(work.path()).args(["-P", "temp:parts"]);
     match s.get("quality") {
         format @ ("m4a" | "mp3") => {
             command.args(["-x", "--audio-format", format, "-f", &format!("ba{language}/ba/b")]);
@@ -325,9 +331,15 @@ fn download(job: &Job) -> Result<Output> {
             job.monitor.progress(percent.0.parse().unwrap_or(0.0) / 100.0);
         }
     });
-    let files: Vec<PathBuf> = fs::read_dir(job.out.path()?)?.flatten().map(|entry| entry.path()).collect();
+    let mut files = Vec::new();
+    for entry in fs::read_dir(work.path())?.flatten().filter(|entry| entry.path().is_file()) {
+        let file = job.out.file(entry.file_name())?;
+        fs::rename(entry.path(), &file)?;
+        files.push(file);
+    }
+    job.out.keep(&files);
     match result {
-        Err(error) if files.is_empty() => Err(error),
+        Err(error) if files.is_empty() || error.is::<Cancelled>() => Err(error),
         Err(error) => Ok(Output::files(files).note(format!("Some links failed: {error}"))),
         Ok(_) => Ok(Output::files(files)),
     }
@@ -346,7 +358,7 @@ fn burn_subtitles(job: &Job) -> Result<Output> {
         let source = Path::new(s.get("subtitles"));
         ensure!(source.is_file(), "Choose a subtitle file first");
         let name = format!("captions.{}", if extension(source) == "vtt" { "vtt" } else { "srt" });
-        fs::copy(source, work.path().join(&name))?;
+        fs::write(work.path().join(&name), text::read(source)?)?;
         name
     };
     let style = format!(
@@ -526,10 +538,7 @@ fn compress(job: &Job) -> Result<Output> {
         media::run(job, file, probe(file)?.duration, command.arg(&out))?;
         let (before, after) = (fs::metadata(file)?.len(), fs::metadata(&out)?.len());
         if after >= before && !s.on("mute") {
-            fs::remove_file(&out)?;
-            let copy = job.out.file(file.file_name().context("no file name")?)?;
-            fs::copy(file, &copy)?;
-            return Ok(Output::files([copy]));
+            return Ok(Output::files([job.out.original(file, out)?]));
         }
         saved += before.saturating_sub(after);
         Ok(Output::files([out]))

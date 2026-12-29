@@ -21,7 +21,7 @@ use gpui_component::{
 use tuxbox_core::{Tool, catalog};
 
 use super::{
-    AppState, GoHome, Open, OpenTool, Quit, Search, ShowSettings,
+    AppState, GoHome, Next, Open, OpenTool, Previous, Quit, Search, ShowSettings, Start,
     home::Home,
     icons::{self, lucide},
     jobs::Jobs,
@@ -72,6 +72,8 @@ impl Shell {
             cx.observe_window_appearance(window, |_, window, cx| {
                 theme::apply(AppState::global(cx).config.appearance, window, cx);
             }),
+            // Without this, the shortcuts end with whatever had the focus last.
+            cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
         ];
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
@@ -290,7 +292,7 @@ impl Shell {
                             .role(gpui::Role::Button)
                             .aria_label("Search tools")
                             .hover(|this| this.border_color(theme::quiet(cx)))
-                            .focus_visible(|this| this.border_color(theme::amber(cx)))
+                            .focus_visible(|this| this.border_color(theme::focus(cx)))
                             .on_click(cx.listener(|this, _, window, cx| this.open_finder(window, cx)))
                             .child(lucide("search").small())
                             .child(div().flex_1().child(format!("Search {} tools", catalog::all().count())))
@@ -449,6 +451,16 @@ impl Render for Shell {
                 }
             }))
             .on_action(cx.listener(|this, _: &GoHome, _, cx| this.go_home(cx)))
+            .on_action(|_: &Next, window, cx| window.focus_next(cx))
+            .on_action(|_: &Previous, window, cx| window.focus_prev(cx))
+            .on_action(cx.listener(|this, _: &Start, window, cx| match this.page {
+                _ if this.finder.is_some() => this.pick_found(window, cx),
+                Page::Tool(tool) => {
+                    let start = this.tools[tool.id].start.clone();
+                    start(window, cx);
+                }
+                _ => {}
+            }))
             .on_action(cx.listener(|this, _: &Search, window, cx| this.open_finder(window, cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(window, cx)))
             .on_action(cx.listener(|this, _: &Quit, window, cx| {

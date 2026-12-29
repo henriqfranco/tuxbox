@@ -1,11 +1,12 @@
 //! Packing and unpacking archives.
 
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 
 use super::{counted, platform, size};
 use crate::{
@@ -36,7 +37,7 @@ fn explain(error: anyhow::Error) -> anyhow::Error {
     } else if text.contains("Unsupported Method") {
         error.context("This archive needs another package. For RAR, install 7zip-rar")
     } else if text.contains("Cannot open the file as") || text.contains("Is not archive") {
-        error.context("This isn’t an archive, or it’s damaged")
+        anyhow!("This isn’t an archive, or it’s damaged. To put files into one, choose “Pack”")
     } else {
         error
     }
@@ -95,12 +96,18 @@ fn unpack(job: &Job, file: &Path) -> Result<PathBuf> {
         _ => (work.path().to_owned(), title),
     };
     let target = unused(&job.out.path()?.join(title));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // The folder for the work is private, and one that can't be written to can't be moved.
+        let mode =
+            if content == work.path() { 0o755 } else { content.metadata()?.permissions().mode() | 0o700 };
+        fs::set_permissions(&content, PermissionsExt::from_mode(mode))?;
+    }
+    fs::rename(&content, &target)?;
     if content == work.path() {
-        fs::rename(work.keep(), &target)?;
-        #[cfg(unix)]
-        fs::set_permissions(&target, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
-    } else {
-        fs::rename(content, &target)?;
+        // It has moved, so there is nothing left to remove.
+        drop(work.keep());
     }
     Ok(target)
 }
@@ -143,11 +150,21 @@ fn pack(job: &Job) -> Result<Output> {
         "" => crate::job::stem(&job.files[0]),
         name => file_name(name),
     };
+    let mut names = HashSet::new();
+    if let Some(twice) = job.files.iter().find(|file| !names.insert(file.file_name())) {
+        let name = twice.file_name().unwrap_or_default().display();
+        bail!("Two of these are called {name}, and an archive can only hold one. Rename the other first");
+    }
     let out = job.out.file(format!("{name}.{format}"))?;
     if format == "tar.gz" {
         ensure!(s.get("password").is_empty(), "TAR.GZ can’t have a password. Choose ZIP or 7z");
         let mut tar = platform::tar();
         tar.arg("-czf").arg(&out);
+        // The archive can be inside one of the folders, but not inside itself.
+        for inside in job.files.iter().filter_map(|file| out.strip_prefix(file.parent()?).ok()) {
+            let pattern = Path::new("./").join(inside).display().to_string();
+            tar.arg(format!("--exclude={}", pattern.replace(['*', '?', '[', '\\'], "?")));
+        }
         for file in &job.files {
             tar.arg("-C").arg(file.parent().context("The whole disk can’t be packed")?);
             tar.arg(Path::new("./").join(file.file_name().context("This has no name")?));
@@ -213,6 +230,50 @@ mod tests {
             assert!(check_links(root, root).is_err(), "{target}");
             fs::remove_file(link).unwrap();
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn packs_and_unpacks_awkward_folders() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let (sealed, twin) = (home.path().join("a/sealed"), home.path().join("b/sealed"));
+        for folder in [&sealed, &twin] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("x.txt"), "x").unwrap();
+        }
+        fs::set_permissions(&sealed, PermissionsExt::from_mode(0o555)).unwrap();
+        let settings = [("mode", "create"), ("format", "tar.gz")];
+        let mut job = Job::for_test("zip-unzip", &settings, &home.path().join("b"));
+        job.files = vec![sealed.clone(), twin];
+        assert!(run(&job).unwrap_err().to_string().contains("Two of these are called sealed"));
+        // The archive goes into the folder that is packed.
+        job.files = vec![sealed, home.path().join("b")];
+        let archive = run(&job).unwrap().files.remove(0);
+        let mut job = Job::for_test("zip-unzip", &[], &home.path().join("out"));
+        job.files = vec![archive];
+        let folder = run(&job).unwrap().files.remove(0);
+        assert!(folder.join("sealed/x.txt").is_file() && folder.join("b/sealed/x.txt").is_file());
+        assert!(!folder.join("b/sealed.tar.gz").exists());
+        // One folder on its own is moved out of the work folder.
+        let only = home.path().join("only.tar");
+        let folder = home.path().join("a");
+        assert!(
+            platform::tar()
+                .arg("-cf")
+                .arg(&only)
+                .arg("-C")
+                .arg(&folder)
+                .arg("sealed")
+                .status()
+                .unwrap()
+                .success()
+        );
+        job.files = vec![only];
+        let folder = run(&job).unwrap().files.remove(0);
+        assert_eq!(folder.metadata().unwrap().permissions().mode() & 0o777, 0o755);
+        fs::set_permissions(home.path().join("a/sealed"), PermissionsExt::from_mode(0o755)).unwrap();
+        fs::set_permissions(home.path().join("out/sealed.tar 2"), PermissionsExt::from_mode(0o755)).ok();
     }
 
     #[test]

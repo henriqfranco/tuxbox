@@ -43,11 +43,8 @@ use crate::ui::{
     widgets::{fail, file_name, labelled, quiet_button},
 };
 
-const SUGGESTIONS: [&str; 3] = [
-    "Summarize the key points",
-    "What are the dates and deadlines?",
-    "Which names and amounts does it mention?",
-];
+const SUGGESTIONS: [&str; 3] =
+    ["What is this about?", "When is something due?", "Who and how much money is it about?"];
 
 struct Turn {
     question: String,

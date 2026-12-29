@@ -374,11 +374,12 @@ fn label(words: &[Word], kind: &Kind, [x, y, w, h]: [f64; 4]) -> String {
 pub fn detect(job: &Job, file: &Path) -> Result<Vec<FormField>> {
     let work = tempfile::tempdir()?;
     let mut fields = Vec::new();
+    let all_words = pdf::all_words(&job.monitor, file)?;
     for (index, picture) in pdf::render(&job.monitor, file, work.path(), DPI, None)?.iter().enumerate() {
         let picture = image::open(picture)?.into_luma8();
         let (width, height) = (picture.width() as f64, picture.height() as f64);
         let page = index as u32 + 1;
-        let words = pdf::words(file, page)?;
+        let words = all_words.get(index).map_or(&[][..], Vec::as_slice);
         for (kind, [x, y, w, h]) in blanks(&picture) {
             let area = [x as f64 / width, y as f64 / height, w as f64 / width, h as f64 / height];
             let (middle_x, middle_y) = (area[0] + area[2] / 2.0, area[1] + area[3] / 2.0);
@@ -392,7 +393,7 @@ pub fn detect(job: &Job, file: &Path) -> Result<Vec<FormField>> {
                 continue;
             }
             fields.push(FormField {
-                name: label(&words, &kind, area),
+                name: label(words, &kind, area),
                 kind,
                 value: String::new(),
                 page,

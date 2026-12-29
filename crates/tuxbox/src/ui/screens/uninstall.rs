@@ -36,7 +36,7 @@ use crate::ui::{
     screen::Screen,
     theme,
     tool_page::{page, tray},
-    widgets::{empty, fail, icon_button, segmented, short_path},
+    widgets::{empty, fail, icon_button, pressable, segmented, short_path},
 };
 
 /// What removing an app would take along.
@@ -257,7 +257,7 @@ impl UninstallPage {
             .px_3()
             .gap_3()
             .rounded(cx.theme().radius)
-            .cursor_pointer()
+            .map(|this| pressable(this, app.name.clone(), cx))
             .when(is_selected, |this| this.bg(cx.theme().list_active))
             .when(!is_selected, |this| this.hover(|this| this.bg(cx.theme().list_hover)))
             .on_click(cx.listener(move |this, _, _, cx| this.select(picked.clone(), cx)))

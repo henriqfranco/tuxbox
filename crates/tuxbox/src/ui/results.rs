@@ -27,14 +27,19 @@ use super::{
     jobs::blocking,
     picture::{self, Picture},
     theme,
-    widgets::{copy, fail, file_icon, file_name, icon_button, quiet_button, short_path},
+    widgets::{copy, fail, file_icon, file_name, icon_button, pressable, quiet_button, short_path},
 };
 
+/// More rows than this would take long to draw.
+const ROWS: usize = 500;
 /// More thumbnails than this would take long to make and scroll through.
 const THUMBNAILS: usize = 48;
 
 pub struct Results {
+    /// Without its text, which is in `plain`.
     output: Output,
+    /// Cheap to copy, unlike the text of an output.
+    plain: Option<SharedString>,
     text: Option<Entity<TextareaState>>,
     pictures: Vec<Option<Picture>>,
     /// Of every file, or `None` for folders.
@@ -53,11 +58,16 @@ fn has_picture(path: &std::path::Path) -> bool {
 }
 
 impl Results {
-    pub fn new(output: Output, is_preview: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(mut output: Output, is_preview: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.on_release(|this, cx| this.pictures.iter().flatten().for_each(|picture| picture.release(cx)))
             .detach();
+        if output.rows.len() > ROWS {
+            // The problems are what matters in a list this long.
+            output.rows.sort_by_key(|row| row.tone != Tone::Bad);
+        }
+        let plain: Option<SharedString> = output.text.take().map(Into::into);
         // Marked text is drawn by itself, because a text area has no colors.
-        let text = output.text.clone().filter(|_| output.marks.is_empty());
+        let text = plain.clone().filter(|_| output.marks.is_empty());
         let text = text.map(|text| cx.new(|cx| TextareaState::new(window, cx).default_value(text)));
         // A single result deserves a proper look.
         let side = if output.files.len() == 1 { 1600 } else { 320 };
@@ -82,6 +92,7 @@ impl Results {
             pictures: vec![None; output.files.len()],
             sizes: sizes.collect(),
             output,
+            plain,
             text,
             is_preview,
             _loading: loading,
@@ -100,6 +111,7 @@ impl Results {
                 match result {
                     Ok(_) => {
                         this.output = Output::default().note("Everything is back where it was");
+                        this.plain = None;
                         this.text = None;
                         window.push_notification(Notification::success("Undone"), cx);
                     }
@@ -113,7 +125,7 @@ impl Results {
     }
 
     fn render_rows(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let rows = self.output.rows.iter().enumerate().map(|(index, row)| {
+        let rows = self.output.rows.iter().take(ROWS).enumerate().map(|(index, row)| {
             let color = match row.tone {
                 Tone::Plain => theme::ink(cx),
                 Tone::Good => theme::good(cx),
@@ -129,7 +141,7 @@ impl Results {
                 .py_2()
                 .when(index > 0, |this| this.border_t_1().border_color(theme::seam(cx)))
                 .hover(|this| this.bg(cx.theme().list_hover))
-                .cursor_pointer()
+                .map(|this| pressable(this, format!("Copy {} {}", row.label, row.value), cx))
                 .on_click(move |_, window, cx| copy(value.clone(), window, cx))
                 .when(!row.label.is_empty(), |this| {
                     this.child(
@@ -207,7 +219,7 @@ impl Results {
                             .id("open")
                             .flex_1()
                             .min_w_0()
-                            .cursor_pointer()
+                            .map(|this| pressable(this, format!("Open {}", file_name(&file)), cx))
                             .on_click(move |_, _, cx| cx.open_with_system(&opened))
                             .child(div().text_sm().font_medium().truncate().child(file_name(&file)))
                             .children(self.sizes[index].map(|bytes| {
@@ -224,7 +236,7 @@ impl Results {
 
     fn render_actions(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let folder = self.folder().filter(|_| !self.is_preview);
-        let text = self.output.text.clone();
+        let text = self.plain.clone();
         let can_undo = !self.output.moved.is_empty();
         (folder.is_some() || text.is_some() || can_undo).then(|| {
             h_flex()
@@ -257,6 +269,10 @@ impl Render for Results {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let note: Option<SharedString> = self.output.note.clone().map(Into::into);
         let hidden = self.output.files.len().saturating_sub(200);
+        let actions = self.render_actions(cx);
+        let has_header = note.is_some() || actions.is_some();
+        // One line, such as a password, is all there is to look at.
+        let is_line = self.plain.as_ref().is_some_and(|text| text.len() <= 40 && !text.contains('\n'));
         let has_text = self.text.is_some();
         let only_text = has_text && self.output.files.is_empty() && self.output.rows.is_empty();
         let body =
@@ -271,25 +287,34 @@ impl Render for Results {
                 })
                 .when(hidden > 0, |this| this.child(format!("And {hidden} more in the folder")))
                 .when(!self.output.rows.is_empty(), |this| this.child(self.render_rows(cx)))
-                .when_some(self.output.text.clone().filter(|_| !has_text), |this, text| {
+                .when(self.output.rows.len() > ROWS, |this| {
+                    this.child(format!("And {} more", self.output.rows.len() - ROWS))
+                })
+                .when_some(self.plain.clone().filter(|_| !has_text), |this, text| {
                     this.child(self.render_marked(&text, cx))
                 })
                 .when_some(self.text.clone(), |this, text| {
                     let area =
                         Textarea::new(&text).readonly(true).font_family(cx.theme().mono_font_family.clone());
-                    this.child(if only_text { area.flex_1().h_full() } else { area.h(px(320.)) })
+                    this.child(match only_text {
+                        true if is_line => area.h(px(60.)).text_size(px(22.)),
+                        true => area.flex_1().h_full(),
+                        false => area.h(px(320.)),
+                    })
                 });
         v_flex()
             .size_full()
             .gap_3()
-            .child(
-                h_flex()
-                    .min_h(px(28.))
-                    .justify_between()
-                    .gap_3()
-                    .child(div().flex_1().min_w_0().font_medium().children(note))
-                    .children(self.render_actions(cx)),
-            )
+            .when(has_header, |this| {
+                this.child(
+                    h_flex()
+                        .min_h(px(28.))
+                        .justify_between()
+                        .gap_3()
+                        .child(div().flex_1().min_w_0().font_medium().children(note))
+                        .children(actions),
+                )
+            })
             .child(div().flex_1().min_h_0().child(if only_text {
                 body.into_any_element()
             } else {

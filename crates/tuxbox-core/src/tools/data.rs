@@ -10,13 +10,13 @@ use base64::{
 use serde::Serialize;
 use serde_json::{Map, Value, ser::PrettyFormatter};
 
-use super::counted;
+use super::{counted, text};
 use crate::job::{Job, Output, extension};
 
 /// The typed text, or the text of the first file.
 fn source(job: &Job) -> Result<String> {
     match job.files.first() {
-        Some(file) => fs::read_to_string(file).context("This file isn’t text"),
+        Some(file) => text::read(file),
         None => Ok(job.text.clone()),
     }
 }

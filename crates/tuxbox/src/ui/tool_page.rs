@@ -1,6 +1,6 @@
 //! The screen most tools share: what goes in, how it's done, and what comes out.
 
-use std::{path::PathBuf, time::Duration};
+use std::{collections::HashSet, path::PathBuf, time::Duration};
 
 use anyhow::Result;
 use gpui::{
@@ -20,7 +20,7 @@ use tempfile::TempDir;
 use tuxbox_core::{
     Control, Input, Job, Missing, Output, OutputDir, Requirement, Tool,
     job::Cancelled,
-    tools::{media, pdf},
+    tools::{counted, media, pdf},
 };
 
 use super::{
@@ -37,6 +37,9 @@ use super::{
     timeline::{RangeChanged, Timeline},
     widgets::{empty, fail, file_icon, file_name, icon_button, quiet_button, short_path},
 };
+
+/// More files than this would take long to draw.
+const MOST: usize = 500;
 
 /// A setting that is edited on the file itself.
 enum Visual {
@@ -72,15 +75,19 @@ pub struct ToolPage {
 impl Screen for ToolPage {
     fn take_files(&mut self, files: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if self.tool.input.takes_many() {
-            for path in files {
-                if !self.files.contains(&path) {
-                    self.files.push(path);
-                }
-            }
+            let mut known: HashSet<_> = self.files.iter().cloned().collect();
+            self.files.extend(files.into_iter().filter(|path| known.insert(path.clone())));
         } else {
             self.files = files.into_iter().take(1).collect();
         }
         self.files_changed(window, cx);
+    }
+
+    fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_busy = self.work.as_ref().is_some_and(|work| !work.is_quiet);
+        if self.has_button() && self.is_ready(cx) && !is_busy {
+            self.run(false, false, window, cx);
+        }
     }
 }
 
@@ -229,6 +236,11 @@ impl ToolPage {
         self.text.as_ref().map(|text| text.read(cx).value().to_string()).unwrap_or_default()
     }
 
+    /// Live tools have nothing left to do, unless pressing again gives something new.
+    fn has_button(&self) -> bool {
+        !self.tool.live || self.tool.preview || matches!(self.tool.input, Input::None)
+    }
+
     /// Whether there is enough input to run.
     fn is_ready(&self, cx: &App) -> bool {
         match self.tool.input {
@@ -301,17 +313,20 @@ impl ToolPage {
         cx: &mut Context<Self>,
     ) {
         self.work = None;
-        let (note, failed) = match result {
+        let notification = match result {
             // Live tools have nothing to say about nothing.
             Ok(output) if quiet && output.is_empty() => {
                 self.outcome = None;
                 return cx.notify();
             }
             Ok(output) => {
-                let note = output.note.clone().unwrap_or_else(|| "Done".into());
+                let notification = match output.failed {
+                    0 => Notification::success(output.note.clone().unwrap_or_else(|| "Done".into())),
+                    failed => Notification::warning(format!("{} didn’t work", counted(failed, "file"))),
+                };
                 self.outcome = Some(Outcome::Done(cx.new(|cx| Results::new(output, preview, window, cx))));
                 self.editing = false;
-                (note, false)
+                notification
             }
             Err(error) if error.is::<Cancelled>() => return cx.notify(),
             Err(error) => {
@@ -320,13 +335,12 @@ impl ToolPage {
                     Some(Missing(requirement)) => Outcome::Missing(*requirement),
                     None => Outcome::Failed(text.clone()),
                 });
-                (text, true)
+                Notification::error(text)
             }
         };
         // Whoever is looking at the page sees the result there.
         let is_shown = window.is_window_active() && AppState::global(cx).shown == Some(self.tool.id);
         if !quiet && !is_shown {
-            let notification = if failed { Notification::error(note) } else { Notification::success(note) };
             let notification = notification.title(self.tool.name);
             let notification =
                 if window.is_window_active() { notification } else { notification.in_app_and_system() };
@@ -363,7 +377,10 @@ impl ToolPage {
     fn render_files(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let ordered = matches!(self.tool.input, Input::Files { min: 2.., .. });
         let last = self.files.len().saturating_sub(1);
-        let rows = self.files.iter().take(500).enumerate().map(|(index, file)| {
+        let hidden = self.files.len().saturating_sub(MOST);
+        let add =
+            if self.tool.input.takes_many() { ("plus", "Add files") } else { ("file-plus", "Other file") };
+        let rows = self.files.iter().take(MOST).enumerate().map(|(index, file)| {
             h_flex()
                 .h(px(44.))
                 .px_3()
@@ -422,7 +439,7 @@ impl ToolPage {
                     .child(
                         h_flex()
                             .gap_1()
-                            .child(quiet_button("add", "plus", "Add files").on_click(
+                            .child(quiet_button("add", add.0, add.1).on_click(
                                 cx.listener(|this, _, window, cx| {
                                     browse(&this.tool.input, false, window, cx)
                                 }),
@@ -448,6 +465,7 @@ impl ToolPage {
                                 .border_color(theme::seam(cx))
                                 .children(rows),
                         )
+                        .when(hidden > 0, |this| this.child(div().py_3().child(format!("And {hidden} more"))))
                         .overflow_y_scrollbar(),
                 ),
             )
@@ -487,7 +505,8 @@ impl ToolPage {
         };
         match self.tool.input {
             Input::None => {
-                empty(icons::tool(self.tool), self.tool.name, self.tool.summary, cx).into_any_element()
+                let hint = format!("Choose “{}”, or press Ctrl+Enter.", self.tool.action);
+                empty(icons::tool(self.tool), self.tool.name, hint, cx).into_any_element()
             }
             _ if !self.files.is_empty() => match visual {
                 Some(visual) => self.render_one_file(visual, cx).into_any_element(),
@@ -609,8 +628,7 @@ impl ToolPage {
     }
 
     fn render_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        // Live tools have nothing left to do, unless pressing again gives something new.
-        if self.tool.live && !self.tool.preview && !matches!(self.tool.input, Input::None) {
+        if !self.has_button() {
             return None;
         }
         if let Some(work) = self.work.as_ref().filter(|work| !work.is_quiet) {
@@ -638,6 +656,7 @@ impl ToolPage {
                         .w_full()
                         .icon(icon)
                         .label(self.tool.action)
+                        .tooltip("Ctrl+Enter")
                         .disabled(!ready)
                         .on_click(cx.listener(|this, _, window, cx| this.run(false, false, window, cx))),
                 )

@@ -265,7 +265,7 @@ impl Render for Pages {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.selected.iter().filter(|on| **on).count();
         let note = match self.purpose {
-            Purpose::Arrange => "Drag pages to reorder them".to_owned(),
+            Purpose::Arrange => "Drag a page to move it".to_owned(),
             Purpose::Select if selected == 0 => {
                 "Click pages to select them, or shift-click for several".to_owned()
             }

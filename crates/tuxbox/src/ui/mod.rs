@@ -39,7 +39,7 @@ use tuxbox_core::{Job, Monitor, OutputDir, Settings, Tool, catalog, tools};
 
 use crate::{config::Config, drafts::Drafts};
 
-pub const APP_ID: &str = "io.github.tuxbox.TuxBox";
+pub const APP_ID: &str = "io.github.henriqfranco.TuxBox";
 
 /// What the app should show when it opens.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -118,7 +118,7 @@ pub struct OpenTool {
     pub files: Vec<PathBuf>,
 }
 
-gpui::actions!(tuxbox, [GoHome, Search, ShowSettings, Quit]);
+gpui::actions!(tuxbox, [GoHome, Next, Previous, Search, ShowSettings, Start, Quit]);
 
 /// The icon set, and the logo.
 struct Assets;
@@ -160,6 +160,12 @@ pub fn run(open: Option<Open>) {
             KeyBinding::new("ctrl-k", Search, None),
             KeyBinding::new("ctrl-,", ShowSettings, None),
             KeyBinding::new("alt-left", GoHome, None),
+            KeyBinding::new("ctrl-enter", Start, None),
+            // Text fields have a use of their own for it.
+            KeyBinding::new("ctrl-enter", Start, Some("Input")),
+            // Otherwise they indent in a text area, and the keyboard can't leave it.
+            KeyBinding::new("tab", Next, Some("Input")),
+            KeyBinding::new("shift-tab", Previous, Some("Input")),
             KeyBinding::new("ctrl-q", Quit, None),
         ]);
         // Presentation mode may have been left on by a crash.

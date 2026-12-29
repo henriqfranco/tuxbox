@@ -22,24 +22,32 @@ use super::{
 pub trait Screen: Render + Sized {
     /// Called with files that this tool can open.
     fn take_files(&mut self, _: Vec<PathBuf>, _: &mut Window, _: &mut Context<Self>) {}
+
+    /// Does what the main button does, if it can be pressed.
+    fn start(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 }
 
 type TakeFiles = Rc<dyn Fn(Vec<PathBuf>, &mut Window, &mut App)>;
+type Start = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Any [`Screen`].
 #[derive(Clone)]
 pub struct AnyScreen {
     pub view: AnyView,
     pub take_files: TakeFiles,
+    pub start: Start,
 }
 
 impl<T: Screen> From<Entity<T>> for AnyScreen {
     fn from(screen: Entity<T>) -> Self {
         let view = screen.clone().into();
+        let takes = screen.clone();
         let take_files = move |files: Vec<PathBuf>, window: &mut Window, cx: &mut App| {
-            screen.update(cx, |screen, cx| screen.take_files(files, window, cx));
+            takes.update(cx, |screen, cx| screen.take_files(files, window, cx));
         };
-        Self { view, take_files: Rc::new(take_files) }
+        let start =
+            move |window: &mut Window, cx: &mut App| screen.update(cx, |screen, cx| screen.start(window, cx));
+        Self { view, take_files: Rc::new(take_files), start: Rc::new(start) }
     }
 }
 
@@ -48,14 +56,24 @@ pub fn accepts(input: &Input, path: &Path) -> bool {
     input.extensions().is_some_and(|list| list.is_empty() || list.contains(&extension(path).as_str()))
 }
 
+/// The formats a tool takes, such as “JPG, PNG, HEIC and more”.
+fn formats(input: &Input) -> String {
+    // Other spellings of a format, and more than a few formats, help nobody.
+    let spellings = ["jpeg", "heif", "tiff", "mpeg", "htm", "markdown", "oga", "aif"];
+    let kinds = input.extensions().unwrap_or_default().iter().filter(|kind| !spellings.contains(kind));
+    let kinds: Vec<_> = kinds.map(|kind| kind.to_uppercase()).collect();
+    match kinds.get(..7) {
+        Some(some) if kinds.len() > 7 => format!("{} and more", some.join(", ")),
+        _ => kinds.join(", "),
+    }
+}
+
 /// Returns the files that fit and names one that doesn't.
 pub fn fitting(input: &Input, paths: Vec<PathBuf>, window: &mut Window, cx: &mut App) -> Vec<PathBuf> {
     let (good, bad): (Vec<_>, Vec<_>) =
         paths.into_iter().partition(|path| accepts(input, path) && path.exists());
     if let Some(bad) = bad.first() {
-        let kinds =
-            input.extensions().unwrap_or_default().iter().take(8).copied().collect::<Vec<_>>().join(", ");
-        let text = format!("{} can’t be used here. This tool takes {kinds}", file_name(bad));
+        let text = format!("{} can’t be used here. This tool takes {}", file_name(bad), formats(input));
         window.push_notification(Notification::warning(text), cx);
     }
     good
@@ -140,12 +158,7 @@ pub fn drop_zone<T: Screen>(input: &'static Input, cx: &mut Context<T>) -> AnyEl
         _ if extensions.is_empty() => "Drop files or folders here",
         _ => "Drop files here",
     };
-    // A long list of formats helps nobody.
-    let mut detail = extensions.iter().take(8).map(|kind| kind.to_uppercase()).collect::<Vec<_>>().join(", ");
-    if extensions.len() > 8 {
-        detail += " and more";
-    }
-    empty(lucide("file-plus"), title, detail, cx)
+    empty(lucide("file-plus"), title, formats(input), cx)
         .rounded(cx.theme().radius_lg)
         .border_2()
         .border_dashed()

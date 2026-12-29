@@ -255,7 +255,6 @@ impl DuplicatesPage {
             let button = Button::new(name).outline().small().icon(lucide("plus")).label(name);
             Some(button.on_click(cx.listener(move |this, _, _, cx| this.add([path.clone()], cx))))
         });
-        let quick = h_flex().flex_wrap().gap_2().children(quick);
         let rows = self.places.iter().enumerate().map(|(index, place)| {
             h_flex()
                 .px_4()
@@ -274,7 +273,7 @@ impl DuplicatesPage {
         v_flex()
             .size_full()
             .gap_4()
-            .child(quick)
+            .when(self.places.is_empty(), |this| this.child(h_flex().flex_wrap().gap_2().children(quick)))
             .child(div().flex_1().min_h_0().child(if self.places.is_empty() {
                 drop_zone(&self.tool.input, cx)
             } else {

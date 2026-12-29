@@ -14,7 +14,7 @@ use super::{
     icons::{self, lucide},
     screen::accepts,
     theme,
-    widgets::{empty, file_name, quiet_button},
+    widgets::{empty, file_name, pressable, quiet_button},
 };
 
 const TOOL_HEIGHT: f32 = 54.0;
@@ -38,12 +38,8 @@ impl Home {
             .px_3()
             .gap_3()
             .rounded(cx.theme().radius)
-            .cursor_pointer()
-            .tab_index(0)
+            .map(|this| pressable(this, tool.name, cx))
             .hover(|this| this.bg(cx.theme().list_hover))
-            .focus_visible(|this| this.bg(cx.theme().list_hover).border_2().border_color(theme::amber(cx)))
-            .role(gpui::Role::Button)
-            .aria_label(tool.name)
             .on_click(cx.listener(move |this, _, window, cx| {
                 let files = std::mem::take(&mut this.in_hand);
                 window.dispatch_action(Box::new(OpenTool { tool: tool.id, files }), cx);
@@ -78,13 +74,9 @@ impl Home {
             .h(px(64.))
             .px_5()
             .gap_4()
-            .cursor_pointer()
-            .tab_index(0)
-            .role(gpui::Role::Button)
-            .aria_label(category.name())
+            .map(|this| pressable(this, category.name(), cx))
             .aria_expanded(is_open)
             .hover(|this| this.bg(cx.theme().list_hover))
-            .focus_visible(|this| this.bg(cx.theme().list_hover))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.open = (this.open != Some(category)).then_some(category);
                 cx.notify();
@@ -126,11 +118,13 @@ impl Home {
         v_flex().child(front).children(inside)
     }
 
-    fn render_recent(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    fn render_recent(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let recent: Vec<_> =
-            AppState::global(cx).config.recent.iter().filter_map(|id| catalog::find(id)).take(5).collect();
-        (!recent.is_empty()).then(|| {
-            h_flex().gap_2().flex_wrap().children(recent.into_iter().map(|tool| {
+            AppState::global(cx).config.recent.iter().filter_map(|id| catalog::find(id)).take(4).collect();
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .children(recent.into_iter().map(|tool| {
                 h_flex()
                     .id(("recent", tool.id.as_ptr() as usize))
                     .h(px(36.))
@@ -145,14 +139,24 @@ impl Home {
                     .role(gpui::Role::Button)
                     .aria_label(tool.name)
                     .hover(|this| this.border_color(theme::quiet(cx)))
-                    .focus_visible(|this| this.border_color(theme::amber(cx)))
+                    .focus_visible(|this| this.border_color(theme::focus(cx)))
                     .on_click(move |_, window, cx| {
                         window.dispatch_action(Box::new(OpenTool { tool: tool.id, files: Vec::new() }), cx)
                     })
                     .child(icons::tool(tool).size(px(16.)).text_color(theme::quiet(cx)))
                     .child(tool.name)
             }))
-        })
+            .child(
+                div()
+                    .flex_1()
+                    .h(px(36.))
+                    .line_height(px(36.))
+                    .whitespace_nowrap()
+                    .text_right()
+                    .text_sm()
+                    .text_color(theme::quiet(cx))
+                    .child("Drop files here to see what fits them"),
+            )
     }
 
     /// The tools for the files that were dropped here.
@@ -235,13 +239,13 @@ impl Render for Home {
                     .child(
                         v_flex()
                             .w_full()
-                            .max_w(px(940.))
+                            .max_w(px(1060.))
                             .mx_auto()
                             .px_6()
                             .py_7()
                             .gap_5()
                             .when(holding, |this| this.child(self.render_in_hand(cx)))
-                            .when(!holding, |this| this.children(self.render_recent(cx)).child(chest)),
+                            .when(!holding, |this| this.child(self.render_recent(cx)).child(chest)),
                     )
                     .overflow_y_scrollbar(),
             )

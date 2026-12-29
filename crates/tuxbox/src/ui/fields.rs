@@ -4,8 +4,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, Hsla, IntoElement, ParentElement,
-    PathPromptOptions, Render, SharedString, Styled, Subscription, Window, div, prelude::FluentBuilder, px,
-    rgba,
+    PathPromptOptions, Render, SharedString, Styled, Subscription, Window, div, px, rgba,
 };
 use gpui_component::{
     IndexPath,
@@ -88,6 +87,7 @@ pub struct Fields {
     states: Vec<State>,
     /// Fields that a dedicated screen handles by itself.
     hidden: &'static [&'static str],
+    in_a_row: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -107,6 +107,7 @@ impl Fields {
             values: tool.fields.iter().map(|field| (field.key, field.default())).collect(),
             states: Vec::new(),
             hidden: &[],
+            in_a_row: false,
             _subscriptions: Vec::new(),
         };
         for (index, field) in tool.fields.iter().enumerate() {
@@ -118,6 +119,12 @@ impl Fields {
 
     pub fn hiding(mut self, fields: &'static [&'static str]) -> Self {
         self.hidden = fields;
+        self
+    }
+
+    /// Side by side, for a toolbar.
+    pub fn in_a_row(mut self) -> Self {
+        self.in_a_row = true;
         self
     }
 
@@ -368,6 +375,6 @@ impl Render for Fields {
             .filter(|(_, field)| self.is_visible(field))
             .filter_map(|(index, field)| self.render_field(index, field, cx))
             .collect();
-        v_flex().gap_4().when(!fields.is_empty(), |this| this.children(fields))
+        if self.in_a_row { h_flex().gap_5() } else { v_flex().gap_4() }.children(fields)
     }
 }

@@ -5,6 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 description = "The tools behind TuxBox, without a user interface"
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
@@ -15,6 +17,7 @@ base64 = "0.23"
 bip39 = "3"
 csv = "1"
 dirs = "7"
+encoding_rs = "0.8"
 fancy-regex = "0.22"
 hmac = "0.13"
 img-parts = "0.4"

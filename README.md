@@ -1,12 +1,12 @@
-<p align="center"><img src="packaging/io.github.tuxbox.TuxBox.svg" width="96" alt=""></p>
+<p align="center"><img src="packaging/io.github.henriqfranco.TuxBox.svg" width="96" alt=""></p>
 <h1 align="center">TuxBox</h1>
-<p align="center">102 everyday tools for Linux and Windows in one native app, written in Rust with <a href="https://www.gpui.rs">GPUI</a>.</p>
+<p align="center">102 everyday tools for Linux and Windows in one native app. Free, open source and written in Rust with <a href="https://www.gpui.rs">GPUI</a>.</p>
 
 ![The start page with the tools by category](assets/screenshots/home.png)
 
-Trim a video, redact a PDF, transcribe a recording, find duplicates, read a QR code: one app instead of ten websites. Your files stay on your computer.
+Trim a video, redact a PDF, transcribe a recording, find duplicates, read a QR code. TuxBox does it on your computer, so you don't have to upload your files to a website.
 
-- **Everything from the keyboard.** <kbd>Ctrl</kbd> <kbd>K</kbd> finds any tool. Drop files on the window and TuxBox shows what it can do with them.
+- **Everything from the keyboard.** <kbd>Ctrl</kbd> <kbd>K</kbd> finds any tool and <kbd>Ctrl</kbd> <kbd>Enter</kbd> runs it. Drop files on the window and TuxBox shows what it can do with them.
 - **One set of tools, three ways in.** Use them in the app, on the command line, or from an AI app through MCP.
 - **Careful with your files.** Results go into a new folder and originals stay as they are. Tools that rename, move or delete say so, and deleted files go to the Trash or the Recycle Bin.
 - **Jobs in the background.** Start several, keep working, and get a notification when they're done.
@@ -29,13 +29,13 @@ Trim a video, redact a PDF, transcribe a recording, find duplicates, read a QR c
 
 ## Install
 
-`./packaging/package.sh` makes what customers get and puts it in `dist`:
+Get the newest version from the [releases](https://github.com/henriqfranco/tuxbox/releases/latest):
 
 | System | File | How to install it |
 | --- | --- | --- |
 | Windows 10 (version 2004 or newer) and 11 | `TuxBox-…-windows-x86_64-setup.exe` | Open it. It needs no administrator |
 | | `TuxBox-…-windows-x86_64.zip` | Unpack it anywhere and open `tuxbox.exe` |
-| Linux, as new as the computer that built it | `TuxBox-…-linux-x86_64.tar.gz` | Unpack it and run `./install.sh`, for your user only. `./install.sh --uninstall` removes it again |
+| Linux from 2024 or newer, such as Ubuntu 24.04 | `TuxBox-…-linux-x86_64.tar.gz` | Unpack it and run `./install.sh`, for your user only. `./install.sh --uninstall` removes it again |
 
 ### Other programs
 
@@ -62,7 +62,7 @@ tuxbox batch-rename *.jpg --preview                  # only show what would happ
 { "mcpServers": { "tuxbox": { "command": "tuxbox", "args": ["mcp"] } } }
 ```
 
-An AI app that is connected can read and write the files you have access to. Switch off the tools you don't want it to use.
+An AI app that is connected can read and write the files you have access to. Switch off the tools you don't want it to use. Wi-Fi Password is off until you switch it on.
 
 ## What goes online
 
@@ -105,7 +105,7 @@ crates/tuxbox        Everything people see
   cli.rs, mcp.rs     The command line and the MCP server
   ui/                The app, again with linux/ and windows/
   ui/screens/        Tools that need a screen of their own
-packaging            What customers get
+packaging            What people download
 windows-shaders      Compiled shaders for Windows, see .cargo/config.toml
 ```
 
@@ -128,8 +128,14 @@ cargo test --workspace
 
 Tests that need a program such as FFmpeg are skipped where it isn't installed.
 
-Both packages are built on Linux. For that, you also need `sudo apt install mingw-w64 nsis zip` and `rustup target add x86_64-pc-windows-gnu`.
+`./packaging/package.sh` builds the downloads for both systems in `dist`. It runs on Linux and also needs `sudo apt install mingw-w64 nsis zip` and `rustup target add x86_64-pc-windows-gnu`. The Linux program only runs on systems at least as new as the one that built it.
+
+To publish a version, change it in `Cargo.toml` and push a tag such as `v0.2.0`. GitHub then tests it, builds the downloads and adds them to a new release.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. For a problem with a tool, say which system and which file type you used, and what the message said. Please report security problems [in private](https://github.com/henriqfranco/tuxbox/security/advisories/new).
 
 ## License
 
-Proprietary, see [LICENSE](LICENSE). Software and files from others are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+TuxBox is free software under the [MIT License](LICENSE). Software and files from others are listed in [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -12,11 +12,12 @@ use anyhow::{Context, Result, ensure};
 use fancy_regex::Regex;
 use serde_json::Value;
 
-use super::counted;
+use super::{counted, text};
 use crate::job::{Job, Monitor, Output, unused};
 
-/// OpenStreetMap asks every app to identify itself. Set this to the app's name and home page before publishing.
-const USER_AGENT: &str = "desktop-map-viewer/0.1";
+/// OpenStreetMap asks every app to identify itself.
+const USER_AGENT: &str =
+    concat!("TuxBox/", env!("CARGO_PKG_VERSION"), " (+", env!("CARGO_PKG_REPOSITORY"), ")");
 
 /// Latitude and longitude in degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -268,7 +269,7 @@ fn look_up(line: &str, monitor: &Monitor) -> Result<(Place, String)> {
 
 pub fn run(job: &Job) -> Result<Output> {
     let text = match job.files.first() {
-        Some(file) => fs::read_to_string(file).context("This file isn’t text")?,
+        Some(file) => text::read(file)?,
         None => job.text.clone(),
     };
     let lines: Vec<_> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();

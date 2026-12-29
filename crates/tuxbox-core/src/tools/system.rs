@@ -24,12 +24,12 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "clipboard-history",
         "Clipboard History",
-        "Find and reuse what you copied: text, links, pictures, files and colors.",
+        "Find and reuse what you copied: text, links, pictures and files.",
     ),
     tool(
         "storage-explorer",
         "Storage Explorer",
-        "See what fills your disk, and clear out what you don’t need.",
+        "Find out what your disk is full of, and clear out what you can.",
     )
     .fields(&[Field::new("folder", "Folder", Control::Folder)])
     .job("Scan", storage::run)
@@ -37,7 +37,7 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "wifi-password",
         "Wi-Fi Password & QR",
-        "Show the password of a saved network, with a code guests can scan.",
+        "Look up a saved Wi-Fi password, or let guests scan it as a code.",
     )
     .fields(&[Field::new("network", "Network", Control::Dynamic(network::saved))])
     .job("Show Password", network::wifi_password),
@@ -58,7 +58,7 @@ pub const TOOLS: &[Tool] = &[
     )
     .job("Check Again", power::battery)
     .live(),
-    tool("keep-awake", "Keep Awake", "Stop this computer from sleeping for as long as you need.")
+    tool("keep-awake", "Keep Awake", "Don’t let this computer go to sleep for a while.")
         .fields(&[
             Field::choice(
                 "duration",
@@ -78,7 +78,7 @@ pub const TOOLS: &[Tool] = &[
         ])
         .job("Keep Awake", power::keep_awake)
         .app_only(),
-    tool("uninstall-app", "Uninstall App", "Remove an app together with the files it leaves behind."),
+    tool("uninstall-app", "Uninstall App", "Remove an app and the settings, caches and data it left."),
     tool("presentation-mode", "Presentation Mode", PRESENT)
         .fields(&[
             Field::toggle("icons", "Hide desktop icons", true),
@@ -131,12 +131,8 @@ pub const TOOLS: &[Tool] = &[
     .preview(),
     tool("hidden-settings", "Hidden Settings", "Useful desktop options that the Settings app doesn’t show.")
         .board(&desktop::HIDDEN),
-    tool(
-        "display-control",
-        "Display Control",
-        "Change the brightness, contrast and volume of external displays.",
-    )
-    .board(&display::BOARD),
+    tool("display-control", "Display Control", "Set brightness, contrast and volume on connected monitors.")
+        .board(&display::BOARD),
     tool(
         "mouse-fixes",
         "Mouse Fixes",

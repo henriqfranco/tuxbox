@@ -1,12 +1,12 @@
 //! Line-by-line comparison with the changed words picked out.
 
-use std::{fs, ops::Range};
+use std::ops::Range;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::counted;
+use super::{counted, text};
 use crate::job::{Job, Mark, Output, Tone};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -136,8 +136,7 @@ pub fn unified(rows: &[DiffRow]) -> String {
 
 pub fn run(job: &Job) -> Result<Output> {
     let s = &job.settings;
-    let read =
-        |index: usize| fs::read_to_string(&job.files[index]).context("Only text files can be compared");
+    let read = |index: usize| text::read(&job.files[index]);
     let (old, new) = match job.files.len() {
         0 => (job.text.clone(), s.get("other").to_owned()),
         1 => (read(0)?, s.get("other").to_owned()),

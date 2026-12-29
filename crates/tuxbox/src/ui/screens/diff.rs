@@ -18,6 +18,7 @@ use tuxbox_core::{
     tools::{
         counted,
         diff::{self, DiffRow, Ignore, Side},
+        text,
     },
 };
 
@@ -71,7 +72,7 @@ fn fold(rows: &[DiffRow]) -> Vec<Shown> {
 
 impl DiffPage {
     pub fn new(tool: &'static Tool, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let fields = cx.new(|cx| Fields::new(tool, window, cx).hiding(&["other"]));
+        let fields = cx.new(|cx| Fields::new(tool, window, cx).hiding(&["other"]).in_a_row());
         let texts = ["Paste the original", "Paste the changed version"]
             .map(|hint| cx.new(|cx| TextareaState::new(window, cx).placeholder(hint)));
         let mut subscriptions = vec![cx.subscribe(&fields, |this, _, _: &Changed, cx| this.compare(cx))];
@@ -214,13 +215,12 @@ impl Screen for DiffPage {
     fn take_files(&mut self, files: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let first = usize::from(files.len() == 1 && !self.texts[0].read(cx).value().is_empty());
         for (side, file) in (first..2).zip(files) {
-            match std::fs::read(&file) {
-                Ok(bytes) => {
-                    let text = String::from_utf8_lossy(&bytes).into_owned();
+            match text::read(&file) {
+                Ok(text) => {
                     self.names[side] = file_name(&file);
                     self.texts[side].update(cx, |area, cx| area.set_value(text, window, cx));
                 }
-                Err(error) => fail(&error.into(), window, cx),
+                Err(error) => fail(&error, window, cx),
             }
         }
         self.compare(cx);
@@ -258,16 +258,15 @@ impl Render for DiffPage {
                     .flex_none()
                     .gap_5()
                     .child(h_flex().flex_1().gap_4().font_medium().when(changes, |this| {
-                        this.child(
-                            div()
-                                .text_color(theme::bad(cx))
-                                .child(format!("{} removed", counted(self.removed, "line"))),
-                        )
-                        .child(
-                            div()
-                                .text_color(theme::good(cx))
-                                .child(format!("{} added", counted(self.added, "line"))),
-                        )
+                        let counts = [
+                            (self.removed, "removed", theme::bad(cx)),
+                            (self.added, "added", theme::good(cx)),
+                        ];
+                        this.children(counts.into_iter().filter(|(count, ..)| *count > 0).map(
+                            |(count, what, color)| {
+                                div().text_color(color).child(format!("{} {what}", counted(count, "line")))
+                            },
+                        ))
                     }))
                     .child(self.fields.clone())
                     .child(quiet_button("files", "file-plus", "Choose files").on_click(cx.listener(

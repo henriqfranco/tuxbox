@@ -18,6 +18,8 @@ struct Palette {
     amber: u32,
     /// Amber that is dark or light enough to read as text.
     amber_ink: u32,
+    /// Amber that shows clearly which element has the keyboard.
+    focus: u32,
     good: u32,
     bad: u32,
 }
@@ -31,6 +33,7 @@ const LIGHT: Palette = Palette {
     quiet: 0x5e6c7a,
     amber: 0xf0a020,
     amber_ink: 0x8a5600,
+    focus: 0xb87400,
     good: 0x1c7a4c,
     bad: 0xc0362c,
 };
@@ -44,6 +47,7 @@ const DARK: Palette = Palette {
     quiet: 0x93a1af,
     amber: 0xf5ae3d,
     amber_ink: 0xf5ae3d,
+    focus: 0xf5ae3d,
     good: 0x5cc790,
     bad: 0xf0796d,
 };
@@ -83,6 +87,10 @@ pub fn amber(cx: &App) -> Hsla {
 
 pub fn amber_ink(cx: &App) -> Hsla {
     rgb(palette(cx).amber_ink).into()
+}
+
+pub fn focus(cx: &App) -> Hsla {
+    rgb(palette(cx).focus).into()
 }
 
 pub fn good(cx: &App) -> Hsla {
@@ -170,7 +178,7 @@ pub fn apply(appearance: Appearance, window: &mut Window, cx: &mut App) {
         theme.secondary_foreground = color(palette.ink);
         theme.selection = faint(palette.amber, 0x55);
         theme.caret = color(palette.ink);
-        theme.ring = color(palette.amber);
+        theme.ring = color(palette.focus);
         theme.slider_bar = color(palette.ink);
         theme.progress_bar = color(palette.amber);
         theme.link = color(palette.ink);

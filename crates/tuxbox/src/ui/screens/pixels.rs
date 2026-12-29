@@ -153,7 +153,7 @@ impl Render for PixelsPage {
             "Wipe the screen first, since dust looks a lot like a dead pixel. The test opens on this screen. \
              Super+Shift+Arrow moves it to another one."
         } else {
-            "Wipe the screen first, since dust looks a lot like a dead pixel. Then look closely at each color."
+            "A speck of dust can look like a broken pixel, so clean the screen before you start."
         };
         empty(icons::tool(self.tool), "Find broken pixels", text, cx)
             .child(h_flex().gap_2().py_2().children(swatches))

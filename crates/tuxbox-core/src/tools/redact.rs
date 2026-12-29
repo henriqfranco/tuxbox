@@ -54,6 +54,16 @@ pub fn redact(job: &Job, file: &Path, boxes: &Boxes, keep_text: bool) -> Result<
     pdf::save(job, &mut document, file)
 }
 
+/// Makes words that were read from a picture a bit larger, because the edge of a letter often sticks out.
+pub fn with_room(mut words: Vec<Word>) -> Vec<Word> {
+    for Word { text, area: [x, y, width, height], .. } in &mut words {
+        let (beside, above) = (*width / text.chars().count().max(1) as f64 / 4.0, *height / 8.0);
+        (*x, *width) = (*x - beside, *width + beside * 2.0);
+        (*y, *height) = (*y - above, *height + above * 2.0);
+    }
+    words
+}
+
 /// Where `phrase` appears, ignoring case and punctuation around words.
 pub fn find(words: &[Word], phrase: &str) -> Vec<[f64; 4]> {
     let wanted: Vec<_> = phrase.split_whitespace().map(str::to_lowercase).collect();
@@ -132,6 +142,8 @@ fn union(words: &[Word]) -> [f64; 4] {
 
 #[cfg(test)]
 mod tests {
+    use lopdf::dictionary;
+
     use super::*;
 
     fn words(text: &str) -> Vec<Word> {
@@ -146,6 +158,54 @@ mod tests {
                 line,
             })
             .collect()
+    }
+
+    #[test]
+    fn nothing_is_left_of_what_was_redacted() {
+        if crate::engine::PDFTOPPM.path().is_err() || crate::engine::PDFTOTEXT.path().is_err() {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let mut document = lopdf::Document::with_version("1.5");
+        let font = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        });
+        let text = b"BT /F1 20 Tf 50 700 Td (Secret42) Tj 0 -300 Td (Public17) Tj ET".to_vec();
+        let content = document.add_object(lopdf::Stream::new(dictionary! {}, text));
+        let pages = document.new_object_id();
+        let page = document.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages, "Contents" => content,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+        });
+        let tree = dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 };
+        document.objects.insert(pages, tree.into());
+        let catalog = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+        document.trailer.set("Root", catalog);
+        let info = dictionary! { "Title" => lopdf::Object::string_literal("Secret42") };
+        let info = document.add_object(info);
+        document.trailer.set("Info", info);
+        let file = folder.path().join("in.pdf");
+        document.save(&file).unwrap();
+
+        let areas = find(&pdf::words(&file, 1).unwrap(), "secret42");
+        assert_eq!(areas.len(), 1);
+        let job = Job::for_test("redact-pdf", &[], &folder.path().join("out"));
+        let out = redact(&job, &file, &[(1, areas)].into(), true).unwrap();
+        let left: Vec<_> = pdf::words(&out, 1).unwrap().into_iter().map(|word| word.text).collect();
+        assert_eq!(left, ["Public17"]);
+        let mut document = lopdf::Document::load(&out).unwrap();
+        document.decompress();
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).unwrap();
+        assert!(!bytes.windows(8).any(|part| part == b"Secret42"));
+    }
+
+    #[test]
+    fn scanned_words_get_room_on_every_side() {
+        let [x, y, width, height] = with_room(words("a 1234"))[1].area;
+        assert!(x < 0.1 && x + width > 0.18 && y < 0.0 && y + height > 0.05);
+        assert!(x > 0.09 && x + width < 0.19, "but not over the next word");
     }
 
     #[test]

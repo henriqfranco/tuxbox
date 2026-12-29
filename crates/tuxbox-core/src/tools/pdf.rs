@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use image::{DynamicImage, RgbaImage};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 
@@ -38,7 +38,10 @@ pub fn open(path: &Path, password: &str) -> Result<Document> {
         Err(lopdf::Error::Decryption(_) | lopdf::Error::InvalidPassword) => {
             bail!("That password doesn’t open {name}")
         }
-        other => other.with_context(|| format!("Couldn’t read {name}"))?,
+        Err(lopdf::Error::IO(error)) => {
+            return Err(error).with_context(|| format!("Couldn’t read {name}"));
+        }
+        other => other.map_err(|_| anyhow!("{name} isn’t a PDF, or it’s damaged"))?,
     };
     ensure!(!document.get_pages().is_empty(), "{name} has no pages");
     Ok(document)
@@ -586,7 +589,7 @@ pub fn render(
         command.args(["-f", &first.to_string(), "-l", &last.to_string()]);
     }
     let prefix = tempfile::Builder::new().prefix("pages").tempdir_in(folder)?.keep();
-    monitor.exec(command.arg(file).arg(prefix.join("page")))?;
+    monitor.exec(command.arg(file).arg(prefix.join("page"))).map_err(damaged)?;
     let mut files: Vec<_> = fs::read_dir(prefix)?.flatten().map(|entry| entry.path()).collect();
     files.sort();
     Ok(files)
@@ -600,25 +603,41 @@ pub fn render_page(file: &Path, page: u32, side: u32) -> Result<DynamicImage> {
     Ok(image::load_from_memory(&Monitor::default().exec(&mut command)?)?)
 }
 
+/// What Poppler prints about a broken file only means something to its makers.
+fn damaged(error: anyhow::Error) -> anyhow::Error {
+    if error.to_string().contains("Syntax Error") { anyhow!("This PDF is damaged") } else { error }
+}
+
 /// The words of a page and where they are.
 pub fn words(file: &Path, page: u32) -> Result<Vec<Word>> {
     let page = page.to_string();
     let mut command = PDFTOTEXT.command()?;
     command.args(["-bbox-layout", "-cropbox", "-f", &page, "-l", &page]).arg(file).arg("-");
-    Ok(parse_words(&String::from_utf8_lossy(&Monitor::default().exec(&mut command)?)))
+    let xml = Monitor::default().exec(&mut command).map_err(damaged)?;
+    Ok(parse_words(&String::from_utf8_lossy(&xml)).pop().unwrap_or_default())
 }
 
-fn parse_words(xml: &str) -> Vec<Word> {
+/// The words of every page, which is much faster than asking for one page after the other.
+pub fn all_words(monitor: &Monitor, file: &Path) -> Result<Vec<Vec<Word>>> {
+    let mut command = PDFTOTEXT.command()?;
+    let xml = monitor.exec(command.args(["-bbox-layout", "-cropbox"]).arg(file).arg("-")).map_err(damaged)?;
+    Ok(parse_words(&String::from_utf8_lossy(&xml)))
+}
+
+/// The words in the output of pdftotext, by page.
+fn parse_words(xml: &str) -> Vec<Vec<Word>> {
     let attribute = |tag: &str, name: &str| -> Option<f64> {
         tag.split_once(&format!("{name}=\""))?.1.split_once('"')?.0.parse().ok()
     };
-    let (mut words, mut size, mut line) = (Vec::new(), (1.0, 1.0), 0);
+    let (mut pages, mut size, mut line) = (Vec::<Vec<Word>>::new(), (1.0, 1.0), 0);
     for tag in xml.lines().map(str::trim) {
         if tag.starts_with("<page ") {
+            pages.push(Vec::new());
             size = (attribute(tag, "width").unwrap_or(1.0), attribute(tag, "height").unwrap_or(1.0));
         } else if tag.starts_with("<line ") {
             line += 1;
-        } else if let Some(rest) = tag.strip_prefix("<word ")
+        } else if let Some(words) = pages.last_mut()
+            && let Some(rest) = tag.strip_prefix("<word ")
             && let Some((head, text)) = rest.split_once('>')
             && let [Some(x1), Some(y1), Some(x2), Some(y2)] =
                 ["xMin", "yMin", "xMax", "yMax"].map(|name| attribute(head, name))
@@ -628,7 +647,7 @@ fn parse_words(xml: &str) -> Vec<Word> {
             words.push(Word { text, area, line });
         }
     }
-    words
+    pages
 }
 
 pub fn unescape(text: &str) -> String {

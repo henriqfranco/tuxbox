@@ -5,9 +5,10 @@ use std::{
     io::Cursor,
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Rgba, RgbaImage, imageops};
 use img_parts::{jpeg::Jpeg, png::Png, webp::WebP};
 
@@ -38,7 +39,7 @@ pub const COVER_STRENGTH: Field =
 const KEEP_METADATA: Field = Field::toggle("metadata", "Keep camera, date and location details", true);
 
 pub const TOOLS: &[Tool] = &[
-    tool("screenshot", "Screenshot", "Capture an area, a window, the full screen or a whole scrolling page.")
+    tool("screenshot", "Screenshot", "Take a picture of an area, a window, a display or a long page.")
         .fields(&[
             Field::choice(
                 "what",
@@ -57,7 +58,7 @@ pub const TOOLS: &[Tool] = &[
             Field::toggle("hide", "Hide TuxBox first", true).when("what", &["choose", "screen"]),
             Field::choice("format", "Save as", &[("png", "PNG"), ("jpg", "JPEG")]),
         ]),
-    tool("blur-faces", "Blur Faces", "Find faces in photos and blur, pixelate or black them out.")
+    tool("blur-faces", "Blur Faces", "Hide every face in a photo behind a blur, pixels or a black box.")
         .files(IMAGES)
         .fields(&[COVER_STYLE, COVER_STRENGTH])
         .job("Blur Faces", blur_faces)
@@ -65,7 +66,7 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "beautify-screenshot",
         "Beautify Screenshot",
-        "Put screenshots on a soft background with padding, rounded corners and a shadow.",
+        "Put a screenshot on a soft background, with a shadow around it.",
     )
     .files(IMAGES)
     .fields(&[
@@ -106,7 +107,7 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "remove-image-background",
         "Remove Background",
-        "Lift the subject out of photos and save it with a transparent or solid background.",
+        "Separate people and things from what is behind them.",
     )
     .files(IMAGES)
     .fields(&[
@@ -120,7 +121,7 @@ pub const TOOLS: &[Tool] = &[
     ])
     .job("Remove Background", remove_background)
     .preview(),
-    tool("convert-images", "Convert Images", "Save photos as JPEG, PNG, HEIC, TIFF, WebP or AVIF.")
+    tool("convert-images", "Convert Images", "Convert between JPEG, PNG, HEIC, TIFF, WebP and AVIF.")
         .files(IMAGES)
         .fields(&[
             Field::choice(
@@ -140,10 +141,11 @@ pub const TOOLS: &[Tool] = &[
             KEEP_METADATA,
         ])
         .job("Convert", convert),
-    tool("compress-images", "Compress Images", "Make photos smaller without visible loss in quality.")
+    tool("compress-images", "Compress Images", "Make pictures take less space and still look the same.")
         .files(IMAGES)
         .fields(&[
-            Field::choice("quality", "Quality", &[("medium", "Medium"), ("high", "High"), ("low", "Low")]),
+            Field::choice("quality", "Quality", &[("low", "Low"), ("medium", "Medium"), ("high", "High")])
+                .starting_with("medium"),
             Field::choice(
                 "format",
                 "Save as",
@@ -152,7 +154,7 @@ pub const TOOLS: &[Tool] = &[
             KEEP_METADATA,
         ])
         .job("Compress", compress),
-    tool("resize-images", "Resize Images", "Scale photos by percentage, longest side or exact size.")
+    tool("resize-images", "Resize Images", "Set a new size in percent or pixels, for many pictures at once.")
         .files(IMAGES)
         .fields(&[
             Field::choice(
@@ -169,7 +171,7 @@ pub const TOOLS: &[Tool] = &[
             Field::toggle("enlarge", "Enlarge smaller images", false).when("by", &["longest", "size"]),
         ])
         .job("Resize", resize),
-    tool("rotate-images", "Rotate Images", "Rotate or flip many photos at once.")
+    tool("rotate-images", "Rotate Images", "Turn or mirror a whole batch of pictures.")
         .files(IMAGES)
         .fields(&[
             Field::choice(
@@ -182,22 +184,26 @@ pub const TOOLS: &[Tool] = &[
         ])
         .job("Rotate", rotate)
         .preview(),
-    tool("remove-image-metadata", "Remove Metadata", "Strip location, camera and date info from photos.")
-        .files(IMAGES)
-        .fields(&[Field::toggle("orientation", "Keep orientation, so photos stay the right way up", true)])
-        .job("Remove Metadata", remove_metadata),
-    tool("color-picker", "Color Picker", "Pick any color on screen and copy it as HEX, RGB, HSL or code.")
+    tool(
+        "remove-image-metadata",
+        "Remove Metadata",
+        "Delete where, when and with which camera a photo was taken.",
+    )
+    .files(IMAGES)
+    .fields(&[Field::toggle("orientation", "Keep which way up they are", true)])
+    .job("Remove Metadata", remove_metadata),
+    tool("color-picker", "Color Picker", "Get the color under the pointer as HEX, RGB, HSL or code.")
         .one_file(IMAGES),
-    tool("redact-image", "Redact Image", "Blur, pixelate or black out any part of a photo or screenshot.")
+    tool("redact-image", "Redact Image", "Hide parts of a picture so that nobody can bring them back.")
         .one_file(IMAGES)
         .fields(&[COVER_STYLE, COVER_STRENGTH]),
     tool(
         "annotate-screenshot",
         "Annotate Screenshot",
-        "Add arrows, boxes, text and numbered steps to a screenshot.",
+        "Point things out with arrows, boxes, text and numbers.",
     )
     .one_file(IMAGES),
-    tool("add-watermark", "Watermark", "Add your name or logo to photos, PDFs and videos in one go.")
+    tool("add-watermark", "Watermark", "Mark photos, PDFs and videos with your name or logo.")
         .files(WATERMARKABLE)
         .fields(&[
             Field::choice("kind", "Watermark", &[("text", "Text"), ("logo", "Logo")]),
@@ -209,16 +215,17 @@ pub const TOOLS: &[Tool] = &[
                 "position",
                 "Position",
                 &[
-                    ("bottom-right", "Bottom right"),
-                    ("bottom", "Bottom"),
-                    ("bottom-left", "Bottom left"),
-                    ("center", "Middle"),
-                    ("top-right", "Top right"),
-                    ("top", "Top"),
                     ("top-left", "Top left"),
+                    ("top", "Top"),
+                    ("top-right", "Top right"),
+                    ("center", "Middle"),
+                    ("bottom-left", "Bottom left"),
+                    ("bottom", "Bottom"),
+                    ("bottom-right", "Bottom right"),
                     ("tiled", "Tiled"),
                 ],
-            ),
+            )
+            .starting_with("bottom-right"),
             Field::number("size", "Size", (1.0, 50.0, 1.0), 5.0, "%"),
             Field::number("margin", "Margin", (0.0, 20.0, 1.0), 3.0, "%"),
             Field::number("opacity", "Opacity", (5.0, 100.0, 5.0), 70.0, "%"),
@@ -233,14 +240,21 @@ pub fn magick(job: &Job, args: impl FnOnce(&mut Command)) -> Result<Vec<u8>> {
     args(&mut command);
     let program = job.monitor.exec(&mut command);
     program.map_err(|error| {
-        if error.to_string().contains("no encode delegate") {
-            anyhow::anyhow!(
-                "This computer can’t write that format yet. For HEIC, install the libheif x265 plugin"
-            )
+        let text = error.to_string();
+        if text.contains("no encode delegate") {
+            anyhow!("This computer can’t write that format yet. For HEIC, install the libheif x265 plugin")
+        } else if text.contains("exhausted") || text.contains("exceeds limit") {
+            anyhow!("This picture is bigger than ImageMagick allows on this computer")
+        } else if text.contains("@ error/") && !text.contains("No space left") {
+            anyhow!("This picture is damaged, or in a format that can’t be read here")
         } else {
             error
         }
     })
+}
+
+pub fn not_a_picture(path: &Path) -> anyhow::Error {
+    anyhow!("{} isn’t a picture, or it’s damaged", path.file_name().unwrap_or_default().display())
 }
 
 /// Opens any image the right way up.
@@ -254,8 +268,7 @@ pub fn open(path: &Path) -> Result<DynamicImage> {
     };
     decode().or_else(|_| {
         let output = MAGICK.command()?.arg(first_frame(path)).args(["-auto-orient", "png:-"]).output()?;
-        image::load_from_memory_with_format(&output.stdout, ImageFormat::Png)
-            .with_context(|| format!("Couldn’t read {}", path.file_name().unwrap_or_default().display()))
+        image::load_from_memory_with_format(&output.stdout, ImageFormat::Png).map_err(|_| not_a_picture(path))
     })
 }
 
@@ -416,7 +429,7 @@ fn strip_unless(command: &mut Command, keep: bool) {
 
 fn convert(job: &Job) -> Result<Output> {
     let s = &job.settings;
-    job.each(|file| {
+    job.each_at_once(|file| {
         let out = job.out.named_after(file, s.get("format"))?;
         magick(job, |command| {
             command.arg(first_frame(file)).arg("-auto-orient");
@@ -440,8 +453,8 @@ fn compress(job: &Job) -> Result<Output> {
         "low" => "55",
         _ => "72",
     };
-    let mut saved = 0;
-    let output = job.each(|file| {
+    let saved = AtomicU64::new(0);
+    let output = job.each_at_once(|file| {
         let format = if s.is("format", "keep") { extension(file) } else { s.get("format").to_owned() };
         let out = job.out.named_after(file, &format)?;
         magick(job, |command| {
@@ -468,15 +481,12 @@ fn compress(job: &Job) -> Result<Output> {
         })?;
         let (before, after) = (fs::metadata(file)?.len(), fs::metadata(&out)?.len());
         if after >= before {
-            fs::remove_file(&out)?;
-            let copy = job.out.file(file.file_name().context("no file name")?)?;
-            fs::copy(file, &copy)?;
-            return Ok(Output::files([copy]));
+            return Ok(Output::files([job.out.original(file, out)?]));
         }
-        saved += before - after;
+        saved.fetch_add(before - after, Ordering::Relaxed);
         Ok(Output::files([out]))
     })?;
-    Ok(output.note(video::saved_note(saved)))
+    Ok(output.note(video::saved_note(saved.into_inner())))
 }
 
 /// Formats that can be read but not written are saved as JPEG.
@@ -498,7 +508,7 @@ fn resize(job: &Job) -> Result<Output> {
         "size" => format!("{}x{}!", s.get("width"), s.get("height")),
         _ => format!("{0}x{0}{only_shrink}", s.get("longest")),
     };
-    job.each(|file| {
+    job.each_at_once(|file| {
         let out = job.out.named_after(file, &writable_extension(file))?;
         magick(job, |command| {
             command
@@ -512,7 +522,7 @@ fn resize(job: &Job) -> Result<Output> {
 
 fn rotate(job: &Job) -> Result<Output> {
     let s = &job.settings;
-    job.each(|file| {
+    job.each_at_once(|file| {
         let out = job.out.named_after(file, &writable_extension(file))?;
         magick(job, |command| {
             command.arg(first_frame(file)).args(["-auto-orient", "-rotate", s.get("turn")]);
@@ -567,9 +577,10 @@ fn strip_metadata(bytes: Vec<u8>, extension: &str, keep_orientation: bool) -> Re
 }
 
 fn remove_metadata(job: &Job) -> Result<Output> {
-    job.each(|file| {
+    job.each_at_once(|file| {
         let keep = job.settings.on("orientation");
-        if let Some(clean) = strip_metadata(fs::read(file)?, &extension(file), keep)? {
+        let clean = strip_metadata(fs::read(file)?, &extension(file), keep);
+        if let Some(clean) = clean.map_err(|_| not_a_picture(file))? {
             let out = job.out.file(file.file_name().context("no file name")?)?;
             fs::write(&out, clean)?;
             return Ok(Output::files([out]));

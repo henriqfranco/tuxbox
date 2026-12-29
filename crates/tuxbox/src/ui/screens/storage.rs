@@ -32,7 +32,7 @@ use crate::ui::{
     screen::Screen,
     theme,
     tool_page::{page, tray},
-    widgets::{empty, fail, file_icon, icon_button, segmented, short_path},
+    widgets::{empty, fail, file_icon, icon_button, pressable, segmented, short_path},
 };
 
 struct Scan {
@@ -258,10 +258,12 @@ impl StoragePage {
                             .child(row.detail),
                     )
                     .when(row.opens, |this| {
-                        this.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
-                            let place = this.place.iter().cloned().chain([name.clone()]).collect();
-                            this.go(place, cx);
-                        }))
+                        pressable(this, format!("Open {name}"), cx).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                let place = this.place.iter().cloned().chain([name.clone()]).collect();
+                                this.go(place, cx);
+                            },
+                        ))
                     }),
             )
             .child(
@@ -484,7 +486,7 @@ impl Render for StoragePage {
             Some(scan) => self.render_scan(scan, cx),
             None => empty(
                 icons::tool(self.tool),
-                "See what takes up space",
+                "Find out where the space went",
                 "Scans your home folder, or another one you choose. Nothing is changed.",
                 cx,
             )
@@ -496,11 +498,10 @@ impl Render for StoragePage {
             None => v_flex()
                 .gap_2()
                 .child({
-                    let scan = Button::new("scan").w_full().label(if self.scan.is_some() {
-                        "Scan again"
-                    } else {
-                        "Scan"
-                    });
+                    let scan = Button::new("scan")
+                        .w_full()
+                        .icon(lucide("radar"))
+                        .label(if self.scan.is_some() { "Scan again" } else { "Scan" });
                     let scan = if self.scan.is_some() { scan.outline() } else { scan.primary().large() };
                     scan.on_click(cx.listener(|this, _, window, cx| this.start(window, cx)))
                 })

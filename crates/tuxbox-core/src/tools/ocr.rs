@@ -1,8 +1,12 @@
 //! Reading text in pictures with Tesseract.
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::Path,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use super::{
     images::{self, IMAGES},
@@ -10,7 +14,7 @@ use super::{
 };
 use crate::{
     engine::TESSERACT,
-    job::{Job, Output, extension},
+    job::{Job, Output, extension, several},
     tool::{Control, Field},
 };
 
@@ -48,8 +52,10 @@ pub fn recognize(job: &Job, image: &Path, language: &str) -> Result<Vec<Word>> {
     if !language.is_empty() {
         command.args(["-l", &language]);
     }
-    let size = image::image_dimensions(source)?;
-    let table = job.monitor.exec(command.args(["--psm", "3", "tsv"]))?;
+    let size = image::image_dimensions(source).map_err(|_| images::not_a_picture(image))?;
+    let table = job.monitor.exec(command.args(["--psm", "3", "tsv"])).map_err(|error| {
+        if error.to_string().contains("pixRead") { images::not_a_picture(image) } else { error }
+    })?;
     Ok(parse_table(&String::from_utf8_lossy(&table), size))
 }
 
@@ -79,20 +85,27 @@ fn parse_table(table: &str, (width, height): (u32, u32)) -> Vec<Word> {
 
 /// The words of every page. Pages without text are read as pictures.
 pub fn read_pdf(job: &Job, file: &Path, language: &str, again: bool) -> Result<Vec<(Vec<Word>, bool)>> {
-    let count = pdf::open(file, "")?.get_pages().len() as u32;
+    let count = pdf::open(file, "")?.get_pages().len();
     let work = tempfile::tempdir()?;
-    (1..=count)
-        .map(|page| {
-            job.monitor.check()?;
-            job.file_progress(file, (page - 1) as f32 / count as f32);
-            let words = pdf::words(file, page)?;
-            if !words.is_empty() && !again {
-                return Ok((words, false));
-            }
-            let picture = pdf::render(&job.monitor, file, work.path(), 300, Some((page, page)))?;
-            Ok((recognize(job, &picture[0], language)?, true))
-        })
-        .collect()
+    let mut words = pdf::all_words(&job.monitor, file)?;
+    words.resize_with(count, Vec::new);
+    let done = AtomicUsize::new(0);
+    several(count, |index| {
+        job.monitor.check()?;
+        if !words[index].is_empty() && !again {
+            return Ok((words[index].clone(), false));
+        }
+        let page = index as u32 + 1;
+        let picture = pdf::render(&job.monitor, file, work.path(), 300, Some((page, page)))?;
+        let picture = picture.first().context("This PDF is damaged")?;
+        let read = recognize(job, picture, language)?;
+        // Hundreds of these would fill the disk.
+        fs::remove_file(picture)?;
+        job.file_progress(file, (done.fetch_add(1, Ordering::Relaxed) + 1) as f32 / count as f32);
+        Ok((read, true))
+    })?
+    .into_iter()
+    .collect()
 }
 
 pub const READABLE: &[&str] =

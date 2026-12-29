@@ -22,7 +22,7 @@ use super::{
 };
 use crate::{
     engine::GHOSTSCRIPT,
-    job::{Job, Output, Tone, extension, file_name, stem},
+    job::{Cancelled, Job, Output, Tone, extension, file_name, stem},
     tool::{Category, Control, Field, Tool},
 };
 
@@ -54,17 +54,13 @@ pub const TOOLS: &[Tool] = &[
             Field::toggle("searchable", "Make the text searchable", false),
         ])
         .job("Save PDF", scan::run),
-    tool(
-        "redact-pdf",
-        "Redact PDF",
-        "Black out names, numbers or whole areas so they’re removed for good, not just covered up.",
-    )
-    .one_file(PDF)
-    .fields(&[Field::toggle("keep_text", "Keep the rest of the text selectable", true)]),
+    tool("redact-pdf", "Redact PDF", "Black out text or areas, and delete what was underneath.")
+        .one_file(PDF)
+        .fields(&[Field::toggle("keep_text", "Keep other text selectable", true)]),
     tool(
         "make-pdf-fillable",
         "Fill & Flatten Forms",
-        "Fill in PDF forms, turn flat forms into fillable ones, and flatten the answers.",
+        "Fill in PDF forms, make flat ones fillable, and flatten the answers.",
     )
     .files(PDF)
     .job("Make Fillable", forms::make_fillable)
@@ -72,40 +68,40 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "make-pdf-searchable",
         "Make PDF Searchable",
-        "Add an invisible text layer to scanned PDFs so you can search, select and copy their text.",
+        "Read scanned pages, so their text can be searched and copied.",
     )
     .files(PDF)
     .fields(&[
         Field::choice(
             "existing",
-            "Pages that already have text",
+            "Pages with text",
             &[("keep", "Leave as they are"), ("again", "Read again")],
         ),
         ocr::LANGUAGE,
     ])
     .job("Make Searchable", ocr::make_searchable),
-    tool(
-        "pdf-to-word",
-        "PDF to Word",
-        "Turn PDFs into Word documents you can edit, with headings, lists and paragraphs.",
-    )
-    .files(PDF)
-    .fields(&[
-        Field::choice("format", "Format", &[("docx", "Word"), ("rtf", "Rich text"), ("txt", "Plain text")]),
-        Field::toggle("breaks", "Start each PDF page on a new page", false),
-        Field::toggle("scans", "Read text in scanned pages", true),
-        Field::toggle("photos", "Include photos", true).when("format", &["docx"]),
-    ])
-    .job("Convert", word::run),
-    tool("sign-pdf", "Sign PDF", "Draw or type your signature and place it on a document.").one_file(PDF),
-    tool("merge-pdfs", "Merge PDFs", "Combine several PDFs and images into one document.")
+    tool("pdf-to-word", "PDF to Word", "Get an editable DOCX that keeps headings and lists.")
+        .files(PDF)
+        .fields(&[
+            Field::choice(
+                "format",
+                "Format",
+                &[("docx", "Word"), ("rtf", "Rich text"), ("txt", "Plain text")],
+            ),
+            Field::toggle("breaks", "Keep the page breaks", false),
+            Field::toggle("scans", "Read scanned pages", true),
+            Field::toggle("photos", "Include photos", true).when("format", &["docx"]),
+        ])
+        .job("Convert", word::run),
+    tool("sign-pdf", "Sign PDF", "Put a drawn or typed signature anywhere on a page.").one_file(PDF),
+    tool("merge-pdfs", "Merge PDFs", "Put PDFs and pictures together in one file.")
         .several(PDF_AND_IMAGES)
         .fields(&[
             Field::text("name", "File name", "Merged"),
-            Field::toggle("bookmarks", "Add a bookmark for each file", false),
+            Field::toggle("bookmarks", "Bookmark every file", false),
         ])
         .job("Merge", merge),
-    tool("split-pdf", "Split PDF", "Break a PDF into single pages or page ranges.")
+    tool("split-pdf", "Split PDF", "Make several files out of one, by page or by range.")
         .files(PDF)
         .fields(&[
             Field::choice(
@@ -117,22 +113,22 @@ pub const TOOLS: &[Tool] = &[
             Field::text("ranges", "Ranges", "1-3, 4-8, 9-").when("mode", &["ranges"]),
         ])
         .job("Split", split),
-    tool("organize-pdf", "Organize PDF", "Reorder, rotate and remove pages in a PDF.")
+    tool("organize-pdf", "Organize PDF", "Move, turn and delete pages while you look at them.")
         .one_file(PDF)
         .fields(&[Field::new("order", "Pages", Control::PageOrder)])
         .job("Export PDF", organize),
-    tool("delete-pdf-pages", "Delete Pages", "Remove the pages you don’t need from a PDF.")
+    tool("delete-pdf-pages", "Delete Pages", "Take pages out and keep the rest.")
         .one_file(PDF)
         .fields(&[Field::new("pages", "Pages to delete", Control::Pages)])
         .job("Delete Pages", delete_pages),
-    tool("extract-pdf-pages", "Extract Pages", "Save selected pages as a new PDF.")
+    tool("extract-pdf-pages", "Extract Pages", "Copy some of the pages into a file of their own.")
         .one_file(PDF)
         .fields(&[
             Field::new("pages", "Pages to keep", Control::Pages),
             Field::toggle("separate", "Save each page as its own file", false),
         ])
         .job("Extract", extract_pages),
-    tool("images-to-pdf", "Images to PDF", "Turn photos and scans into a single PDF document.")
+    tool("images-to-pdf", "Images to PDF", "Put pictures into one PDF, each on a page.")
         .files(IMAGES)
         .fields(&[
             Field::choice(
@@ -149,68 +145,62 @@ pub const TOOLS: &[Tool] = &[
             Field::number("margin", "Margin", (0.0, 50.0, 1.0), 0.0, "mm"),
         ])
         .job("Create PDF", images_to_pdf),
-    tool(
-        "crop-pdf",
-        "Crop PDF",
-        "Crop PDF pages to a smaller size, like a shipping label on a full sheet of paper.",
-    )
-    .files(PDF)
-    .fields(&[
-        Field::choice(
-            "mode",
-            "Crop to",
-            &[("area", "Selected area"), ("size", "Fixed size"), ("trim", "Trim margins")],
-        ),
-        Field::new("region", "Area", Control::Region).when("mode", &["area"]),
-        Field::choice(
-            "size",
-            "Size",
-            &[("288x432", "4 × 6 in"), ("298x420", "A6"), ("420x595", "A5"), ("595x842", "A4")],
-        )
-        .when("mode", &["size"]),
-        Field::choice(
-            "corner",
-            "Starting from",
-            &[("top-left", "Top left"), ("top-right", "Top right"), ("center", "Middle")],
-        )
-        .when("mode", &["size"]),
-        Field::text("pages", "Pages", "All, or 1-3, 5"),
-    ])
-    .job("Crop", crop),
-    tool("compress-pdf", "Compress PDF", "Make PDFs smaller by recompressing their images.")
+    tool("crop-pdf", "Crop PDF", "Cut the edges off pages, or keep only the label you want to print.")
         .files(PDF)
         .fields(&[
-            Field::choice("quality", "Quality", &[("medium", "Medium"), ("high", "High"), ("low", "Low")]),
+            Field::choice(
+                "mode",
+                "Crop to",
+                &[("area", "Selected area"), ("size", "Fixed size"), ("trim", "Trim margins")],
+            ),
+            Field::new("region", "Area", Control::Region).when("mode", &["area"]),
+            Field::choice(
+                "size",
+                "Size",
+                &[("288x432", "4 × 6 in"), ("298x420", "A6"), ("420x595", "A5"), ("595x842", "A4")],
+            )
+            .when("mode", &["size"]),
+            Field::choice(
+                "corner",
+                "Starting from",
+                &[("top-left", "Top left"), ("top-right", "Top right"), ("center", "Middle")],
+            )
+            .when("mode", &["size"]),
+            Field::text("pages", "Pages", "All, or 1-3, 5"),
+        ])
+        .job("Crop", crop),
+    tool("compress-pdf", "Compress PDF", "Shrink a PDF by saving its pictures at a lower quality.")
+        .files(PDF)
+        .fields(&[
+            Field::choice("quality", "Quality", &[("low", "Low"), ("medium", "Medium"), ("high", "High")])
+                .starting_with("medium"),
             Field::toggle("text", "Keep text selectable", true),
         ])
         .job("Compress", compress),
-    tool("add-pdf-password", "Add Password", "Protect PDFs with a password and limit printing or copying.")
+    tool("add-pdf-password", "Add Password", "Lock a PDF, and choose whether it can be printed or copied.")
         .files(PDF)
         .fields(&[
             Field::new("password", "Password", Control::Secret),
             Field::toggle("print", "Allow printing", true),
-            Field::toggle("copy", "Allow copying text and images", true),
+            Field::toggle("copy", "Allow copying", true),
         ])
         .job("Add Password", add_password),
-    tool(
-        "remove-pdf-password",
-        "Remove Password",
-        "Save an unlocked copy of a password-protected PDF you own.",
-    )
-    .files(PDF)
-    .fields(&[Field::new("password", "Current password", Control::Secret)])
-    .job("Remove Password", remove_password),
-    tool("pdf-to-images", "PDF to Images", "Save every page of a PDF as a PNG, JPEG or HEIC image.")
+    tool("remove-pdf-password", "Remove Password", "Unlock a PDF whose password you know.")
+        .files(PDF)
+        .fields(&[Field::new("password", "Current password", Control::Secret)])
+        .job("Remove Password", remove_password),
+    tool("pdf-to-images", "PDF to Images", "Turn each page into a PNG, JPEG or HEIC picture.")
         .files(PDF)
         .fields(&[
             Field::choice("format", "Format", &[("png", "PNG"), ("jpg", "JPEG"), ("heic", "HEIC")]),
-            Field::choice("dpi", "Resolution", &[("150", "150 dpi"), ("72", "72 dpi"), ("300", "300 dpi")]),
+            Field::choice("dpi", "Resolution", &[("72", "72 dpi"), ("150", "150 dpi"), ("300", "300 dpi")])
+                .starting_with("150"),
         ])
         .job("Convert", to_images),
     tool(
         "convert-documents",
         "Convert Documents",
-        "Switch documents between Word, OpenDocument, RTF, HTML, plain text and Markdown.",
+        "Convert between DOCX, ODT, RTF, HTML, text and Markdown.",
     )
     .files(office::DOCUMENTS)
     .fields(&[Field::choice(
@@ -227,19 +217,23 @@ pub const TOOLS: &[Tool] = &[
         ],
     )])
     .job("Convert", office::convert_documents),
-    tool("word-to-pdf", "Word to PDF", "Turn Word, RTF and text documents into PDFs.")
+    tool("word-to-pdf", "Word to PDF", "Make PDFs from DOCX, ODT, RTF and text files.")
         .files(office::DOCUMENTS)
         .fields(&[ANY_PAPER])
         .job("Convert", office::to_pdf),
-    tool("powerpoint-to-pdf", "PowerPoint to PDF", "Turn slide decks into PDFs.")
-        .files(&["pptx", "ppt", "odp", "pps", "ppsx", "key"])
-        .fields(&[Field::toggle("notes", "Include presenter notes", false)])
-        .job("Convert", office::to_pdf),
-    tool("excel-to-pdf", "Excel to PDF", "Turn spreadsheets into PDFs.")
+    tool(
+        "powerpoint-to-pdf",
+        "PowerPoint to PDF",
+        "Make PDFs from presentations, with or without the notes.",
+    )
+    .files(&["pptx", "ppt", "odp", "pps", "ppsx", "key"])
+    .fields(&[Field::toggle("notes", "Include presenter notes", false)])
+    .job("Convert", office::to_pdf),
+    tool("excel-to-pdf", "Excel to PDF", "Make PDFs from XLSX, ODS and CSV files.")
         .files(&["xlsx", "xls", "ods", "csv", "tsv", "numbers"])
         .fields(&[ANY_PAPER])
         .job("Convert", office::to_pdf),
-    tool("web-page-to-pdf", "Web Page to PDF", "Save web pages as PDFs, on pages or as one long page.")
+    tool("web-page-to-pdf", "Web Page to PDF", "Keep a copy of a website, split into pages or in one piece.")
         .text_or_files(
             "Paste web addresses, one per line",
             &["html", "htm", "mhtml", "url", "desktop", "webloc"],
@@ -249,7 +243,7 @@ pub const TOOLS: &[Tool] = &[
             PAPER.when("layout", &["pages"]),
         ])
         .job("Save as PDF", office::web_to_pdf),
-    tool("markdown-to-pdf", "Markdown to PDF", "Typeset Markdown notes and READMEs as clean PDFs.")
+    tool("markdown-to-pdf", "Markdown to PDF", "Make neatly set PDFs from Markdown files.")
         .files(&["md", "markdown", "txt"])
         .fields(&[Field::choice("style", "Style", &[("clean", "Clean"), ("github", "GitHub-like")]), PAPER])
         .job("Convert", office::markdown_to_pdf),
@@ -440,7 +434,12 @@ fn compress(job: &Job) -> Result<Output> {
             command.arg("-c").arg(format!(
                 "<< /ColorImageDict << /QFactor {quality} /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2] >> /GrayImageDict << /QFactor {quality} /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2] >> >> setdistillerparams"
             ));
-            job.monitor.exec(command.arg("-f").arg(file))?;
+            job.monitor.exec(command.arg("-f").arg(file)).map_err(|error| {
+                // Says what is wrong with the file, which Ghostscript doesn't.
+                if error.is::<Cancelled>() { error } else { pdf::open(file, "").err().unwrap_or(error) }
+            })?;
+            // It also makes an empty page out of an empty file.
+            ensure!(fs::metadata(file)?.len() > 0, "This file is empty");
         } else {
             let work = tempfile::tempdir()?;
             let pages = pdf::render(&job.monitor, file, work.path(), dpi.parse()?, None)?;

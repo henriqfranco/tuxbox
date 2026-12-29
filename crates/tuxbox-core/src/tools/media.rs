@@ -5,7 +5,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 
 use crate::{
@@ -86,21 +86,33 @@ pub fn probe(path: &Path) -> Result<Media> {
 
 pub fn ffmpeg() -> Result<Command> {
     let mut command = FFMPEG.command()?;
-    command.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-y"]);
+    command.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]);
     Ok(command)
 }
 
 /// Runs FFmpeg to the end. `seconds` is how much it will write, for the progress bar.
 pub fn run(job: &Job, file: &Path, seconds: f64, command: &mut Command) -> Result<()> {
+    // Only here, because others read pictures or sound from the same output.
+    command.args(["-progress", "pipe:1"]);
     let child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    job.monitor.wait(child, |line| {
+    let result = job.monitor.wait(child, |line| {
         if let Some(done) = line.strip_prefix("out_time_us=").and_then(|time| time.parse::<f64>().ok())
             && seconds > 0.0
         {
             job.file_progress(file, (done / 1e6 / seconds) as f32);
         }
-    })?;
-    Ok(())
+    });
+    result.map(drop).map_err(|error| {
+        let text = error.to_string();
+        let is_damaged = ["Invalid data found", "received no packets", "Error opening input"]
+            .iter()
+            .any(|reason| text.contains(reason));
+        if is_damaged {
+            anyhow!("This file is damaged, or in a format that can’t be read here")
+        } else {
+            error
+        }
+    })
 }
 
 /// Converts `file` into `extension` with the arguments added by `args`.
@@ -154,5 +166,23 @@ mod tests {
         assert_eq!(time_range("1:20-2:05", 600.0).unwrap(), (80.0, 45.0));
         assert_eq!(time_range("5-99", 10.0).unwrap(), (5.0, 5.0));
         assert!(time_range("5-2", 10.0).is_err() && time_range("x", 10.0).is_err());
+    }
+
+    #[test]
+    fn progress_stays_out_of_the_sound() {
+        if ffmpeg().is_err() {
+            return;
+        }
+        let silence = |more: &[&str]| {
+            let mut command = ffmpeg().unwrap();
+            command.args(["-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono", "-t", "1"]).args(more);
+            command
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let job = Job::for_test("convert-audio", &[], folder.path());
+        assert_eq!(job.monitor.exec(&mut silence(&["-f", "s16le", "-"])).unwrap(), [0; 16000]);
+        let out = folder.path().join("a.wav");
+        run(&job, Path::new("a"), 1.0, silence(&[]).arg(&out)).unwrap();
+        assert!(job.monitor.status().fraction.is_some() && out.exists());
     }
 }

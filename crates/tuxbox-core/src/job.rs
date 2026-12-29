@@ -9,13 +9,15 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::{RecvTimeoutError, SyncSender, sync_channel},
     },
     thread,
     time::Duration,
 };
 
 use anyhow::{Context, Result, anyhow, bail};
+use rayon::prelude::*;
 
 use crate::tool::{Settings, Tool};
 
@@ -92,7 +94,6 @@ impl Monitor {
             });
             let status = loop {
                 if self.is_cancelled() {
-                    #[cfg(windows)]
                     crate::tools::platform::end_helpers(&child);
                     child.kill().ok();
                     child.wait().ok();
@@ -107,6 +108,33 @@ impl Monitor {
             if status.success() { Ok(output) } else { Err(anyhow!(explain(&errors, &output))) }
         })
     }
+
+    /// Runs `work`, which can wait for the network, on a thread of its own and handles each part that it sends.
+    /// Cancelling doesn't wait for it.
+    pub fn receive<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(SyncSender<T>) -> Result<()> + Send + 'static,
+        mut on_part: impl FnMut(T) -> Result<()>,
+    ) -> Result<()> {
+        let (send, parts) = sync_channel(8);
+        let worker = thread::spawn(move || work(send));
+        loop {
+            self.check()?;
+            match parts.recv_timeout(Duration::from_millis(100)) {
+                Ok(part) => on_part(part)?,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        worker.join().unwrap_or_else(|_| Err(anyhow!("The tool stopped unexpectedly")))
+    }
+}
+
+/// Does `work` for every number below `count`, a few at once. More would need too much memory for large pictures.
+pub fn several<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Result<Vec<T>> {
+    let threads = thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build()?;
+    Ok(pool.install(|| (0..count).into_par_iter().with_max_len(1).map(&work).collect()))
 }
 
 /// The last few lines a failed program printed, which is where the reason usually is.
@@ -134,12 +162,15 @@ impl std::error::Error for Cancelled {}
 /// Where a job writes. The folder is only created once something is written.
 pub struct OutputDir {
     path: PathBuf,
-    created: OnceLock<PathBuf>,
+    /// Set once the folder exists, to whether it is a new one.
+    created: OnceLock<bool>,
+    /// Paths that were given out and may hold unfinished work.
+    unfinished: Mutex<Vec<PathBuf>>,
 }
 
 impl OutputDir {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into(), created: OnceLock::new() }
+        Self { path: path.into(), created: OnceLock::new(), unfinished: Mutex::default() }
     }
 
     /// A new dated folder for one run of `tool` inside `parent`.
@@ -150,15 +181,54 @@ impl OutputDir {
 
     pub fn path(&self) -> Result<&Path> {
         if self.created.get().is_none() {
+            let is_new = !self.path.exists();
             fs::create_dir_all(&self.path)
                 .with_context(|| format!("Couldn’t create {}", self.path.display()))?;
+            self.created.get_or_init(|| is_new);
         }
-        Ok(self.created.get_or_init(|| self.path.clone()))
+        Ok(&self.path)
     }
 
-    /// A path in this folder that doesn't exist yet.
+    /// A path in this folder that doesn't exist yet and that nobody else gets.
     pub fn file(&self, name: impl AsRef<Path>) -> Result<PathBuf> {
-        Ok(unused(&self.path()?.join(name)))
+        let wanted = self.path()?.join(name);
+        let mut unfinished = self.unfinished.lock().unwrap();
+        let path = free(&wanted, |path| fs::symlink_metadata(path).is_err() && !unfinished.contains(path));
+        unfinished.push(path.clone());
+        Ok(path)
+    }
+
+    /// The original instead of `out`, a version of it that isn't any better.
+    pub fn original(&self, file: &Path, out: PathBuf) -> Result<PathBuf> {
+        let out = if extension(file) == extension(&out) {
+            out
+        } else {
+            fs::remove_file(out)?;
+            self.file(file.file_name().context("no file name")?)?
+        };
+        fs::copy(file, &out)?;
+        Ok(out)
+    }
+
+    /// Marks results as finished, so that they stay when something else fails.
+    pub fn keep(&self, results: &[PathBuf]) {
+        let is_done = |path: &PathBuf| results.iter().any(|result| result.starts_with(path));
+        self.unfinished.lock().unwrap().retain(|path| !is_done(path));
+    }
+
+    /// Removes what was started and never finished, and the folder if that leaves nothing in it.
+    fn clean_up(&self) {
+        for path in self.unfinished.lock().unwrap().drain(..) {
+            if path.is_dir() {
+                fs::remove_dir_all(path).ok()
+            } else {
+                fs::remove_file(path).ok()
+            };
+        }
+        if self.created.get() == Some(&true) {
+            // Only works for an empty folder.
+            fs::remove_dir(&self.path).ok();
+        }
     }
 
     /// Like [`Self::file`], named after `input` with another extension.
@@ -185,7 +255,12 @@ pub fn extension(path: &Path) -> String {
 
 /// Adds a number to `path` if something is already there.
 pub fn unused(path: &Path) -> PathBuf {
-    if fs::symlink_metadata(path).is_err() {
+    free(path, |path| fs::symlink_metadata(path).is_err())
+}
+
+/// Adds a number to `path` unless it `is_free`.
+fn free(path: &Path, is_free: impl Fn(&PathBuf) -> bool) -> PathBuf {
+    if is_free(&path.to_owned()) {
         return path.to_owned();
     }
     let (stem, extension) = (stem(path), path.extension().map(|e| e.to_string_lossy()));
@@ -194,7 +269,7 @@ pub fn unused(path: &Path) -> PathBuf {
             Some(extension) => path.with_file_name(format!("{stem} {n}.{extension}")),
             None => path.with_file_name(format!("{stem} {n}")),
         })
-        .find(|path| fs::symlink_metadata(path).is_err())
+        .find(is_free)
         .expect("there is always another number")
 }
 
@@ -231,6 +306,8 @@ pub struct Output {
     pub note: Option<String>,
     /// Files that were moved, from where to where, so it can be undone.
     pub moved: Vec<(PathBuf, PathBuf)>,
+    /// How many files didn't work, while others did. The rows say why.
+    pub failed: usize,
 }
 
 impl Output {
@@ -290,23 +367,55 @@ impl Job {
         }
         // Programs would take a relative name that starts with a dash for an option.
         self.files = self.files.iter().map(std::path::absolute).collect::<Result<_, _>>()?;
-        run(&self)
+        let result = run(&self);
+        if let Ok(output) = &result {
+            self.out.keep(&output.files);
+        }
+        self.out.clean_up();
+        result
     }
 
     /// Handles files one by one. A file that fails doesn't stop the others.
     pub fn each(&self, mut handle: impl FnMut(&Path) -> Result<Output>) -> Result<Output> {
+        self.merge((0..self.files.len()).map(|index| {
+            self.announce(index, index)?;
+            handle(&self.files[index])
+        }))
+    }
+
+    /// Like [`Self::each`], but handles a few files at once.
+    pub fn each_at_once(&self, handle: impl Fn(&Path) -> Result<Output> + Sync) -> Result<Output> {
+        let done = AtomicUsize::new(0);
+        let results = several(self.files.len(), |index| {
+            self.announce(index, done.load(Ordering::Relaxed))?;
+            let result = handle(&self.files[index]).inspect(|output| self.out.keep(&output.files));
+            done.fetch_add(1, Ordering::Relaxed);
+            result
+        })?;
+        self.merge(results)
+    }
+
+    /// Shows which file is next, unless the job was cancelled.
+    fn announce(&self, index: usize, done: usize) -> Result<()> {
+        self.monitor.check()?;
+        let name = self.files[index].file_name().unwrap_or_default().to_string_lossy();
+        self.monitor.message(match self.files.len() {
+            1 => name.into_owned(),
+            total => format!("{name} ({} of {total})", index + 1),
+        });
+        self.monitor.progress(done as f32 / self.files.len() as f32);
+        Ok(())
+    }
+
+    /// Puts the results of all files together, in their order.
+    fn merge(&self, results: impl IntoIterator<Item = Result<Output>>) -> Result<Output> {
         let mut result = Output::default();
         let mut failures = Vec::new();
-        for (index, file) in self.files.iter().enumerate() {
-            self.monitor.check()?;
+        for (file, handled) in self.files.iter().zip(results) {
             let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            self.monitor.message(match self.files.len() {
-                1 => name.clone(),
-                total => format!("{name} ({} of {total})", index + 1),
-            });
-            self.monitor.progress(index as f32 / self.files.len() as f32);
-            match handle(file) {
+            match handled {
                 Ok(output) => {
+                    self.out.keep(&output.files);
                     result.files.extend(output.files);
                     result.rows.extend(output.rows);
                     if let Some(text) = output.text {
@@ -332,6 +441,7 @@ impl Job {
                 error.context(format!("{name} and the other files failed"))
             });
         }
+        result.failed = failures.len();
         for (name, error) in failures {
             result = result.toned(name, format!("{error:#}"), Tone::Bad);
         }
@@ -386,6 +496,7 @@ mod tests {
             .unwrap();
         assert_eq!(output.files, [PathBuf::from("good")]);
         assert_eq!((output.rows[0].label.as_str(), output.rows[0].value.as_str()), ("bad", "broken"));
+        assert_eq!(output.failed, 1);
         assert!(job(&["a", "b"]).each(|_| bail!("broken")).is_err());
     }
 
@@ -397,6 +508,34 @@ mod tests {
         let first = out.file("a.txt").unwrap();
         fs::write(&first, "").unwrap();
         assert_eq!(out.file("a.txt").unwrap(), dir.path().join("run/a 2.txt"));
+        assert_eq!(out.file("a.txt").unwrap(), dir.path().join("run/a 3.txt"), "given out twice");
+    }
+
+    #[test]
+    fn only_finished_results_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut job = job(&["good", "bad", "good", "good"]);
+        job.out = OutputDir::new(dir.path().join("run"));
+        let output = job.each_at_once(|file| {
+            let out = job.out.named_after(file, "txt")?;
+            fs::write(&out, "")?;
+            if file == Path::new("bad") { bail!("broken") } else { Ok(Output::files([out])) }
+        });
+        job.out.clean_up();
+        let mut files = output.unwrap().files;
+        assert!(files.iter().all(|file| file.exists()));
+        files.sort();
+        files.dedup();
+        assert_eq!((files.len(), fs::read_dir(dir.path().join("run")).unwrap().count()), (3, 3));
+        // A folder that was there before stays, also when it is empty.
+        for (folder, stays) in [("new", false), ("run", true)] {
+            fs::remove_dir_all(dir.path().join("run")).unwrap();
+            fs::create_dir(dir.path().join("run")).unwrap();
+            let out = OutputDir::new(dir.path().join(folder));
+            fs::write(out.file("half").unwrap(), "").unwrap();
+            out.clean_up();
+            assert_eq!(dir.path().join(folder).exists(), stays);
+        }
     }
 
     fn shell(script: &str) -> Command {
@@ -416,7 +555,8 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
             watcher.cancel();
         });
-        let mut slow = if cfg!(windows) { shell("ping -n 6 127.0.0.1") } else { shell("exec sleep 5") };
+        // The program that takes long is one that the shell started.
+        let mut slow = shell(if cfg!(windows) { "ping -n 6 127.0.0.1" } else { "sleep 5; true" });
         assert!(monitor.exec(&mut slow).unwrap_err().is::<Cancelled>());
         assert!(start.elapsed() < Duration::from_secs(2));
     }
