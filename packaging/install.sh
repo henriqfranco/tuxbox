@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 if [ "${1:-}" = --uninstall ]; then
     rm -f "$bin/tuxbox" "$share/applications/$id.desktop" "$icon" "$old_icon" \
         "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$id.desktop"
-    echo "Removed. Settings and models are still in ${XDG_CONFIG_HOME:-$HOME/.config}/tuxbox and $share/tuxbox."
+    echo "Removed. Settings, models and yt-dlp are still in ${XDG_CONFIG_HOME:-$HOME/.config}/tuxbox and $share/tuxbox."
     exit
 fi
 
@@ -31,3 +31,4 @@ mkdir -p "$share/applications"
 sed "s|^Exec=tuxbox|Exec=\"$bin/tuxbox\"|" "$id.desktop" >"$share/applications/$id.desktop"
 update-desktop-database "$share/applications" 2>/dev/null || true
 echo "Installed $bin/tuxbox"
+echo "If TuxBox is running, press Ctrl+Q in its window and open it again to get this version."

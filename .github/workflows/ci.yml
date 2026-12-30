@@ -83,6 +83,12 @@ jobs:
           $app = Start-Process "$folder\tuxbox.exe" -PassThru
           Start-Sleep 10
           if ($app.HasExited) { throw "the app stopped" }
+          # How the app updates itself. "Start-Process -Wait" would also wait for the app that this starts.
+          Copy-Item $setup TuxBox-update.exe
+          (Start-Process .\TuxBox-update.exe -PassThru).WaitForExit()
+          Start-Sleep 10
+          if (!$app.HasExited) { throw "the old version still runs" }
+          if (!(Get-Process tuxbox -ErrorAction SilentlyContinue)) { throw "the update didn't start the app again" }
           # The uninstaller copies itself elsewhere first, so waiting for it isn't enough.
           Start-Process "$folder\uninstall.exe" /S -Wait
           Start-Sleep 10

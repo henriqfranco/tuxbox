@@ -1,12 +1,13 @@
 //! Video tools, built on FFmpeg and yt-dlp.
 
 use std::{
-    fs,
+    env, fs, iter,
     path::Path,
     process::{Command, Stdio},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Error, Result, bail, ensure};
+use jiff::{ToSpan, ZonedDateTime, civil::Date};
 
 use super::{
     images,
@@ -14,7 +15,7 @@ use super::{
     speech, text,
 };
 use crate::{
-    engine::{FFMPEG, YT_DLP},
+    engine::{DENO, FFMPEG, Outdated, Requirement, YT_DLP},
     job::{Cancelled, Job, Output, extension},
     tool::{Category, Control, Field, Settings, Tool},
 };
@@ -303,6 +304,14 @@ fn download(job: &Job) -> Result<Output> {
     // Unfinished parts stay apart from the videos, and all of it goes away at the end.
     let work = tempfile::Builder::new().prefix(".downloading-").tempdir_in(job.out.path()?)?;
     command.arg(work.path()).args(["-P", "temp:parts"]);
+    // yt-dlp unpacks itself, and leaves that behind when it is cancelled.
+    let unpacked = tempfile::tempdir()?;
+    command.env(if cfg!(windows) { "TMP" } else { "TMPDIR" }, unpacked.path());
+    // yt-dlp looks for Deno on the PATH, where the one from TuxBox isn't.
+    if let Some(folder) = DENO.path().ok().as_deref().and_then(Path::parent) {
+        let path = env::var_os("PATH").unwrap_or_default();
+        command.env("PATH", env::join_paths(iter::once(folder.into()).chain(env::split_paths(&path)))?);
+    }
     match s.get("quality") {
         format @ ("m4a" | "mp3") => {
             command.args(["-x", "--audio-format", format, "-f", &format!("ba{language}/ba/b")]);
@@ -338,11 +347,36 @@ fn download(job: &Job) -> Result<Output> {
         files.push(file);
     }
     job.out.keep(&files);
-    match result {
+    match result.map_err(|error| if error.is::<Cancelled>() { error } else { blame_yt_dlp(job, error) }) {
         Err(error) if files.is_empty() || error.is::<Cancelled>() => Err(error),
-        Err(error) => Ok(Output::files(files).note(format!("Some links failed: {error}"))),
+        Err(error) => Ok(Output::files(files).note(format!("Some links failed: {error:#}"))),
         Ok(_) => Ok(Output::files(files)),
     }
+}
+
+/// Adds to a problem that yt-dlp is old or lacks Deno, if so. Sites change often, and then only a newer one works.
+fn blame_yt_dlp(job: &Job, error: Error) -> Error {
+    let version = YT_DLP.command().map_err(Error::from).and_then(|mut yt_dlp| {
+        let printed = job.monitor.exec(yt_dlp.arg("--version"))?;
+        Ok(String::from_utf8_lossy(&printed).trim().to_owned())
+    });
+    let Ok(version) = version else { return error };
+    let problem = if is_old(&version, ZonedDateTime::now().date()) {
+        "is old"
+    } else if DENO.path().is_err() {
+        "lacks Deno, which YouTube often needs"
+    } else {
+        return error;
+    };
+    let state = format!("yt-dlp {version} {problem}");
+    error.context(Outdated { requirement: Requirement::Engine(&YT_DLP), state })
+}
+
+/// yt-dlp names its versions after the day they came out.
+// shortcut: goes by age alone, ask for the newest version when there is none for a month and this misleads
+fn is_old(version: &str, today: Date) -> bool {
+    let day = version.get(..10).and_then(|day| Date::strptime("%Y.%m.%d", day).ok());
+    day.is_some_and(|day| day < today.saturating_sub(30.days()))
 }
 
 fn burn_subtitles(job: &Job) -> Result<Output> {
@@ -814,6 +848,13 @@ mod tests {
     fn slows_down_in_two_steps() {
         assert_eq!(tempo_filter(0.25), "atempo=0.5,atempo=0.5");
         assert_eq!(tempo_filter(2.0), "atempo=2");
+    }
+
+    #[test]
+    fn knows_when_yt_dlp_is_old() {
+        let today = jiff::civil::date(2026, 12, 30);
+        assert!(is_old("2026.03.17", today) && is_old("2026.08.19.233000", today));
+        assert!(!is_old("2026.12.12", today) && !is_old("", today) && !is_old("a custom build", today));
     }
 
     #[test]

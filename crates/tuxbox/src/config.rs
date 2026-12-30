@@ -35,6 +35,8 @@ pub struct Config {
     pub keep_running: bool,
     /// Listen to shortcuts in every app.
     pub shortcuts: bool,
+    /// Look for a newer version whenever the window opens.
+    pub check_for_updates: bool,
 }
 
 impl Default for Config {
@@ -52,6 +54,7 @@ impl Default for Config {
             clean_copied_links: false,
             keep_running: false,
             shortcuts: false,
+            check_for_updates: true,
         }
     }
 }

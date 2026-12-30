@@ -148,6 +148,29 @@ pub static YT_DLP: Engine = Engine {
     pacman: &["yt-dlp"],
     windows: winget("yt-dlp.yt-dlp", &[]),
 };
+/// yt-dlp from its makers, which can update itself. Sites change often, and the packages of most systems are too old
+/// to keep up.
+#[cfg(target_os = "linux")]
+static YT_DLP_PROGRAM: Model = Model {
+    name: "yt-dlp program",
+    file: "yt-dlp",
+    url: "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux",
+    megabytes: 41,
+    sha256: "57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a",
+};
+/// Runs the checks of YouTube for yt-dlp. Without it, YouTube refuses some downloads. On Windows, winget installs it
+/// together with yt-dlp.
+pub static DENO: Engine =
+    Engine { name: "Deno", programs: &["deno"], apt: &[], dnf: &[], pacman: &[], windows: NOT_ON_WINDOWS };
+// shortcut: stays at this version once it is there, replace older ones when yt-dlp asks for a newer one
+#[cfg(target_os = "linux")]
+static DENO_PROGRAM: Model = Model {
+    name: "Deno program",
+    file: "deno.zip",
+    url: "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip",
+    megabytes: 43,
+    sha256: "8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63",
+};
 pub static WHISPER: Engine = Engine {
     name: "whisper.cpp",
     programs: &["whisper-cli", "whisper-cpp"],
@@ -226,10 +249,13 @@ pub static ALL: &[&Engine] = &[
 /// Finds an executable on the `PATH`.
 #[cfg(target_os = "linux")]
 pub fn which(program: &str) -> Option<PathBuf> {
+    env::split_paths(&env::var_os("PATH")?).map(|dir| dir.join(program)).find(|path| is_program(path))
+}
+
+#[cfg(target_os = "linux")]
+fn is_program(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    env::split_paths(&env::var_os("PATH")?).map(|dir| dir.join(program)).find(|path| {
-        path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-    })
+    path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 /// Finds a program on the `PATH`, also when it was installed after this one started.
@@ -262,6 +288,8 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 impl Engine {
     pub fn path(&'static self) -> Result<PathBuf, Missing> {
         let found = self.programs.iter().find_map(|name| which(name));
+        #[cfg(target_os = "linux")]
+        let found = self.own_copy().or(found);
         #[cfg(windows)]
         let found = found.or_else(|| self.in_its_folders());
         found.ok_or(Missing(Requirement::Engine(self)))
@@ -271,8 +299,19 @@ impl Engine {
         self.path().map(command)
     }
 
+    /// The program that TuxBox itself downloaded, which is newer than the one of the system.
+    #[cfg(target_os = "linux")]
+    fn own_copy(&self) -> Option<PathBuf> {
+        Some(data_dir().join("programs").join(self.programs[0])).filter(|path| is_program(path))
+    }
+
+    /// Installs the program, or updates it.
     #[cfg(target_os = "linux")]
     fn install(&self, monitor: &Monitor) -> Result<()> {
+        // The makers' program is only for this kind of processor.
+        if *self == YT_DLP && cfg!(target_arch = "x86_64") {
+            return install_yt_dlp(monitor);
+        }
         let (manager, packages): (&[&str], _) = if which("apt-get").is_some() {
             (&["apt-get", "install", "-y"], self.apt)
         } else if which("dnf").is_some() {
@@ -305,6 +344,7 @@ impl Engine {
         folders.into_iter().find_map(|dir| self.programs.iter().find_map(|name| in_folder(&dir, name)))
     }
 
+    /// Installs the program, or updates it.
     #[cfg(windows)]
     fn install(&self, monitor: &Monitor) -> Result<()> {
         match &self.windows.source {
@@ -344,6 +384,26 @@ fn expand(place: &Path, pattern: &str) -> Vec<PathBuf> {
         }
         part => found.into_iter().map(|dir| dir.join(part)).collect(),
     })
+}
+
+#[cfg(target_os = "linux")]
+fn install_yt_dlp(monitor: &Monitor) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = data_dir().join("programs");
+    fs::create_dir_all(&folder)?;
+    if DENO.own_copy().is_none() {
+        // Only moves to its place once it is complete.
+        let work = tempfile::tempdir_in(&folder)?;
+        let file = fs::File::open(DENO_PROGRAM.download(work.path(), monitor)?)?;
+        zip::ZipArchive::new(file)?.extract(work.path())?;
+        fs::rename(work.path().join("deno"), folder.join("deno"))?;
+    }
+    if YT_DLP.own_copy().is_none() {
+        let file = YT_DLP_PROGRAM.download(&folder, monitor)?;
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755))?;
+    }
+    monitor.message("Updating yt-dlp");
+    monitor.exec(YT_DLP.command()?.arg("--update")).map(drop)
 }
 
 #[cfg(windows)]
@@ -415,37 +475,48 @@ impl Model {
 
     /// Saves the file in `folder`, once it is known to be the right one.
     fn download(&self, folder: &Path, monitor: &Monitor) -> Result<PathBuf> {
-        // Goes away by itself unless it is kept.
-        let mut partial = tempfile::NamedTempFile::new_in(folder)?;
-        monitor.message(format!("Downloading the {}", self.name));
-        let (url, mut hash, mut received) = (self.url, Sha256::new(), 0);
-        let download = move |chunks: SyncSender<Vec<u8>>| {
-            let mut body = ureq::get(url).call()?.into_body().into_reader();
-            loop {
-                let mut chunk = vec![0; 1 << 16];
-                let n = body.read(&mut chunk)?;
-                chunk.truncate(n);
-                if n == 0 || chunks.send(chunk).is_err() {
-                    return Ok(());
-                }
-            }
-        };
-        let result = monitor.receive(download, |chunk| {
-            partial.write_all(&chunk)?;
-            hash.update(&chunk);
-            received += chunk.len() as u64;
-            monitor.progress(received as f32 / (self.megabytes * 1_000_000) as f32);
-            Ok(())
-        });
-        result.with_context(|| format!("Couldn’t download the {}", self.name))?;
-        ensure!(
-            hex(&hash.finalize()) == self.sha256,
-            "The downloaded file is not the expected one. Try again"
-        );
+        let (name, bytes) = (format!("the {}", self.name), self.megabytes * 1_000_000);
         let target = folder.join(self.file);
-        partial.persist(&target)?;
+        download(&name, self.url, bytes, self.sha256, &target, monitor)?;
         Ok(target)
     }
+}
+
+/// Saves what is at `url` as `target`, once it is known to be the right file.
+pub(crate) fn download(
+    name: &str,
+    url: &str,
+    bytes: u64,
+    sha256: &str,
+    target: &Path,
+    monitor: &Monitor,
+) -> Result<()> {
+    // Goes away by itself unless it is kept.
+    let mut partial = tempfile::NamedTempFile::new_in(target.parent().context("the file is in a folder")?)?;
+    monitor.message(format!("Downloading {name}"));
+    let (url, mut hash, mut received) = (url.to_owned(), Sha256::new(), 0);
+    let download = move |chunks: SyncSender<Vec<u8>>| {
+        let mut body = ureq::get(url).call()?.into_body().into_reader();
+        loop {
+            let mut chunk = vec![0; 1 << 16];
+            let n = body.read(&mut chunk)?;
+            chunk.truncate(n);
+            if n == 0 || chunks.send(chunk).is_err() {
+                return Ok(());
+            }
+        }
+    };
+    let result = monitor.receive(download, |chunk| {
+        partial.write_all(&chunk)?;
+        hash.update(&chunk);
+        received += chunk.len() as u64;
+        monitor.progress(received as f32 / bytes as f32);
+        Ok(())
+    });
+    result.with_context(|| format!("Couldn’t download {name}"))?;
+    ensure!(hex(&hash.finalize()) == sha256, "The downloaded file is not the expected one. Try again");
+    partial.persist(target)?;
+    Ok(())
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -466,7 +537,7 @@ impl Requirement {
         }
     }
 
-    /// Installs the package, after the system asks for permission, or downloads the model.
+    /// Installs or updates the program, for which the system may ask for permission, or downloads the model.
     pub fn install(self, monitor: &Monitor) -> Result<()> {
         match self {
             Self::Engine(engine) => engine.install(monitor),
@@ -493,6 +564,20 @@ impl fmt::Display for Missing {
 }
 
 impl std::error::Error for Missing {}
+
+/// Said about a problem of a program that is too old or incomplete, which may be the reason for it.
+#[derive(Debug)]
+pub struct Outdated {
+    pub requirement: Requirement,
+    /// Such as “yt-dlp 2026.03.17 is old”.
+    pub state: String,
+}
+
+impl fmt::Display for Outdated {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}, and an update may fix this", self.state)
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -37,9 +37,11 @@ Get the newest version from the [releases](https://github.com/henriqfranco/tuxbo
 | | `TuxBox-…-windows-x86_64.zip` | Unpack it anywhere and open `tuxbox.exe` |
 | Linux from 2024 or newer, such as Ubuntu 24.04 | `TuxBox-…-linux-x86_64.tar.gz` | Unpack it and run `./install.sh`, for your user only. `./install.sh --uninstall` removes it again |
 
+TuxBox can update itself: **Settings → Updates** checks for a new version, downloads it and restarts. It also checks whenever it opens, unless you switch that off there.
+
 ### Other programs
 
-Much of the hard work is done by well-known free programs: FFmpeg, ImageMagick 7, Poppler, Ghostscript, Tesseract, LibreOffice, Chromium, yt-dlp, whisper.cpp, eSpeak NG and 7-Zip, and on Linux also ddcutil and GStreamer. None of them comes with TuxBox. You only need the ones your tools use. If one is missing, the tool says so, and **Settings → Programs** installs it: with apt, dnf or pacman on Linux, and with winget or from its makers on Windows.
+Much of the hard work is done by well-known free programs: FFmpeg, ImageMagick 7, Poppler, Ghostscript, Tesseract, LibreOffice, Chromium, yt-dlp, whisper.cpp, eSpeak NG and 7-Zip, and on Linux also ddcutil and GStreamer. None of them comes with TuxBox. You only need the ones your tools use. If one is missing, the tool says so, and **Settings → Programs** installs it: with apt, dnf or pacman on Linux, and with winget or from its makers on Windows. On Linux, yt-dlp also comes from its makers, because the packages of most systems are too old for sites that change often. With it comes Deno, which it needs for YouTube. When a download fails and yt-dlp is old or lacks Deno, the tool offers to update it.
 
 Transcribing and removing backgrounds need a model, which TuxBox downloads once when you ask it to. Summarize, Translate and Ask a Document use a language model in [Ollama](https://ollama.com) on this computer.
 
@@ -66,7 +68,7 @@ An AI app that is connected can read and write the files you have access to. Swi
 
 ## What goes online
 
-Only what can't work otherwise: downloading videos and models, web pages you open, the network speed test (Cloudflare), the map and its search (OpenStreetMap), and shortened links you ask to expand. TuxBox has no account and no tracking.
+Only what can't work otherwise: downloading videos and models, web pages you open, the network speed test (Cloudflare), the map and its search (OpenStreetMap), and shortened links you ask to expand. TuxBox also asks GitHub for a new version whenever it opens, unless you switch that off in **Settings → Updates**. TuxBox has no account and no tracking.
 
 ## Known limits
 

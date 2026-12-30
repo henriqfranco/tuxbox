@@ -35,7 +35,7 @@ use gpui::{
 };
 use gpui_component::{Root, TitleBar};
 use serde::{Deserialize, Serialize};
-use tuxbox_core::{Job, Monitor, OutputDir, Settings, Tool, catalog, tools};
+use tuxbox_core::{Job, Monitor, OutputDir, Settings, Tool, catalog, tools, update};
 
 use crate::{config::Config, drafts::Drafts};
 
@@ -170,6 +170,7 @@ pub fn run(open: Option<Open>) {
         ]);
         // Presentation mode may have been left on by a crash.
         cx.background_spawn(async { tools::desktop::restore().ok() }).detach();
+        cx.background_spawn(async { update::clean_up() }).detach();
         if let Some(open) = open {
             open_window(open, cx);
             cx.activate(true);

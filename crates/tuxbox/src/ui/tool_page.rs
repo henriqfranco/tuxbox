@@ -18,7 +18,7 @@ use gpui_component::{
 };
 use tempfile::TempDir;
 use tuxbox_core::{
-    Control, Input, Job, Missing, Output, OutputDir, Requirement, Tool,
+    Control, Input, Job, Missing, Outdated, Output, OutputDir, Requirement, Tool,
     job::Cancelled,
     tools::{counted, media, pdf},
 };
@@ -51,6 +51,8 @@ enum Visual {
 enum Outcome {
     Done(Entity<Results>),
     Failed(String),
+    /// Failed, and an update may help.
+    Outdated(Requirement, String),
     Missing(Requirement),
 }
 
@@ -331,9 +333,12 @@ impl ToolPage {
             Err(error) if error.is::<Cancelled>() => return cx.notify(),
             Err(error) => {
                 let text = format!("{error:#}");
-                self.outcome = Some(match error.downcast_ref::<Missing>() {
-                    Some(Missing(requirement)) => Outcome::Missing(*requirement),
-                    None => Outcome::Failed(text.clone()),
+                self.outcome = Some(if let Some(Missing(requirement)) = error.downcast_ref() {
+                    Outcome::Missing(*requirement)
+                } else if let Some(outdated) = error.downcast_ref::<Outdated>() {
+                    Outcome::Outdated(outdated.requirement, text.clone())
+                } else {
+                    Outcome::Failed(text.clone())
                 });
                 Notification::error(text)
             }
@@ -552,42 +557,32 @@ impl ToolPage {
     }
 
     fn render_outcome(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        Some(match self.outcome.as_ref()? {
-            Outcome::Done(results) => results.clone().into_any_element(),
-            Outcome::Failed(text) => self.render_problem("That didn’t work", text, cx).into_any_element(),
-            Outcome::Missing(requirement) => {
-                let requirement = *requirement;
-                let (title, text, verb) = match requirement {
-                    Requirement::Engine(engine) => (
-                        format!("This tool needs {}", engine.name),
-                        "It’s free, and your system will ask for your password to install it.".to_owned(),
-                        "Install",
-                    ),
-                    Requirement::Model(model) => (
-                        format!("This tool needs the {}", model.name),
-                        format!(
-                            "That’s a one-time download of {} MB. After that it works offline.",
-                            model.megabytes
-                        ),
-                        "Download",
-                    ),
-                };
-                self.render_problem(&title, &text, cx)
-                    .child(
-                        h_flex().pt_2().child(
-                            Button::new("install")
-                                .primary()
-                                .icon(lucide("download"))
-                                .label(verb)
-                                .disabled(self.work.is_some())
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.install(requirement, window, cx)
-                                })),
-                        ),
-                    )
-                    .into_any_element()
-            }
-        })
+        let failed = "That didn’t work";
+        let (requirement, title, text, verb) = match self.outcome.as_ref()? {
+            Outcome::Done(results) => return Some(results.clone().into_any_element()),
+            Outcome::Failed(text) => return Some(self.render_problem(failed, text, cx).into_any_element()),
+            Outcome::Outdated(requirement, text) => (*requirement, failed.to_owned(), text.clone(), "Update"),
+            Outcome::Missing(requirement @ Requirement::Engine(engine)) => (
+                *requirement,
+                format!("This tool needs {}", engine.name),
+                "It’s free, and your system may ask for your password to install it.".to_owned(),
+                "Install",
+            ),
+            Outcome::Missing(requirement @ Requirement::Model(model)) => (
+                *requirement,
+                format!("This tool needs the {}", model.name),
+                format!("That’s a one-time download of {} MB. After that it works offline.", model.megabytes),
+                "Download",
+            ),
+        };
+        let install = Button::new("install")
+            .primary()
+            .icon(lucide("download"))
+            .label(verb)
+            .disabled(self.work.is_some())
+            .on_click(cx.listener(move |this, _, window, cx| this.install(requirement, window, cx)));
+        let problem = self.render_problem(&title, &text, cx);
+        Some(problem.child(h_flex().pt_2().child(install)).into_any_element())
     }
 
     fn render_work(&self, cx: &mut Context<Self>) -> AnyElement {

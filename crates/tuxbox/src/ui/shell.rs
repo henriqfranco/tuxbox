@@ -90,7 +90,12 @@ impl Shell {
         };
         this.focus.focus(window, cx);
         // Messages about these files need the finished window.
-        cx.defer_in(window, |this, window, cx| this.open(open, window, cx));
+        cx.defer_in(window, |this, window, cx| {
+            this.open(open, window, cx);
+            if AppState::global(cx).config.check_for_updates {
+                this.settings(window, cx).update(cx, |settings, cx| settings.check(true, window, cx));
+            }
+        });
         this
     }
 
@@ -152,8 +157,12 @@ impl Shell {
         self.show(Page::Home, cx);
     }
 
+    fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SettingsPage> {
+        self.settings.get_or_insert_with(|| cx.new(|cx| SettingsPage::new(window, cx))).clone()
+    }
+
     fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.get_or_insert_with(|| cx.new(|cx| SettingsPage::new(window, cx)));
+        self.settings(window, cx);
         self.show(Page::Settings, cx);
     }
 
@@ -236,7 +245,7 @@ impl Shell {
         let title = match self.page {
             Page::Home => None,
             Page::Tool(tool) => Some((tool.name, tool.summary)),
-            Page::Settings => Some(("Settings", "")),
+            Page::Settings => Some(("Settings", concat!("TuxBox ", env!("CARGO_PKG_VERSION")))),
         };
         let still = |_: &gpui::MouseDownEvent, _: &mut Window, cx: &mut gpui::App| cx.stop_propagation();
         TitleBar::new()

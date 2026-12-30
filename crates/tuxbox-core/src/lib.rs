@@ -8,7 +8,8 @@ pub mod engine;
 pub mod job;
 pub mod tool;
 pub mod tools;
+pub mod update;
 
-pub use engine::{Missing, Requirement};
+pub use engine::{Missing, Outdated, Requirement};
 pub use job::{Job, Mark, Monitor, Output, OutputDir, Row, Tone};
 pub use tool::{Board, Category, Control, Field, Input, Item, ItemControl, Run, Settings, Tool};

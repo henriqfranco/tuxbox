@@ -5,6 +5,7 @@ Unicode true
 Target amd64-unicode
 !include MUI2.nsh
 !include FileFunc.nsh
+!include LogicLib.nsh
 
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\TuxBox"
 ; “Open with” in the Explorer
@@ -66,6 +67,13 @@ VIAddVersionKey LegalCopyright "© TuxBox contributors"
 !insertmacro CLOSE ""
 !insertmacro CLOSE "un."
 
+; TuxBox downloads the installer under this name to update itself, then closes and runs it.
+Function .onInit
+    ${If} $EXEFILE == "TuxBox-update.exe"
+        SetSilent silent
+    ${EndIf}
+FunctionEnd
+
 !macro OPENS type
     WriteRegStr HKCU "${OPEN}\SupportedTypes" ".${type}" ""
 !macroend
@@ -113,6 +121,10 @@ Section
     ; The app does this itself, because an installer like this one would cut off a long PATH.
     nsExec::Exec '"$INSTDIR\tuxbox.exe" add-to-path'
     Pop $0
+
+    ${If} $EXEFILE == "TuxBox-update.exe"
+        Exec '"$INSTDIR\tuxbox.exe"'
+    ${EndIf}
 SectionEnd
 
 Section Uninstall

@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Map, Value, json};
-use tuxbox_core::{Control, Input, Job, Missing, Monitor, OutputDir, Tool};
+use tuxbox_core::{Control, Input, Job, Missing, Monitor, Outdated, OutputDir, Tool};
 
 use crate::{
     cli::{to_json, values},
@@ -227,6 +227,9 @@ impl Server {
             Ok(output) => answer(&to_json(&output), false),
             Err(error) if error.is::<Missing>() => {
                 answer(&json!(format!("{error}. Open the tool in TuxBox to install it.")), true)
+            }
+            Err(error) if error.is::<Outdated>() => {
+                answer(&json!(format!("{error:#}\nTry the same in the TuxBox window to update it.")), true)
             }
             Err(error) => answer(&json!(format!("{error:#}")), true),
         })
